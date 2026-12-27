@@ -127,8 +127,32 @@
     startStream();
   });
 
+  function applyStationTheme(theme) {
+    const vars = theme?.vars || {};
+    const root = document.documentElement;
+    const mappings = {
+      '--bg': vars.bg,
+      '--panel': vars.panel,
+      '--panel-2': vars.panel2,
+      '--ink': vars.ink,
+      '--muted': vars.muted,
+      '--line': vars.line,
+      '--accent': vars.accent,
+      '--accent-ink': vars.accentInk,
+      '--soft': vars.soft,
+      '--input-bg': vars.inputBg,
+      '--radius': vars.radius,
+      '--font-public': vars.font
+    };
+    for (const [property, value] of Object.entries(mappings)) {
+      if (value) root.style.setProperty(property, value);
+    }
+    if (theme?.scheme) root.style.colorScheme = theme.scheme;
+  }
+
   function renderStation(station) {
     state.station = station;
+    applyStationTheme(station.theme);
     stationName.textContent = station.name || 'Stationeer';
     stationDescription.textContent = station.description || 'Independent internet radio';
     footerStation.textContent = station.name ? `${station.name} · Self-hosted radio` : 'Self-hosted internet radio';

@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { applyMigrations } from './migrations.js';
+import { normalizeStoredStationStyle } from './themes.js';
 
 export function openDatabase(dbPath) {
   if (dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true });
@@ -49,12 +50,14 @@ export function getStationSettings(db, config) {
     name: stored.name || config.station.name,
     description: stored.description || config.station.description,
     genre: stored.genre || config.station.genre,
-    publicUrl: stored.publicUrl || config.publicSiteUrl
+    publicUrl: stored.publicUrl || config.publicSiteUrl,
+    style: normalizeStoredStationStyle(stored.style)
   };
 }
 
 export function setStationSettings(db, values, now = Date.now()) {
-  setSetting(db, 'station.identity', values, now);
+  const current = getSettingJson(db, 'station.identity', {}) || {};
+  setSetting(db, 'station.identity', { ...current, ...values }, now);
 }
 
 export function isSetupComplete(db) {

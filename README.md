@@ -18,6 +18,10 @@ Screenshots show the **Night Signal Radio** demo station running on Stationeer.
 | --- | --- |
 | ![Stationeer acquisition inbox](docs/screenshots/admin-inbox.png) | ![Stationeer AI DJ control](docs/screenshots/admin-aidj.png) |
 
+| Station look studio | Daylight listener theme |
+| --- | --- |
+| ![Stationeer theme studio](docs/screenshots/admin-settings.png) | ![Stationeer Daylight listener theme](docs/screenshots/listener-daylight.png) |
+
 | Music library and upload | Clock editor (advanced) |
 | --- | --- |
 | ![Stationeer music library admin](docs/screenshots/admin-library.png) | ![Stationeer clock editor](docs/screenshots/admin-clocks.png) |
@@ -26,10 +30,16 @@ Screenshots show the **Night Signal Radio** demo station running on Stationeer.
 | --- | --- |
 | ![Stationeer queue and history](docs/screenshots/admin-queue.png) | <img src="docs/screenshots/listener-mobile.png" alt="Stationeer mobile listener" width="280"> |
 
+## Themes
+
+- **Station themes:** Midnight Amber, Electric Cyan, Sunset Coral, Forest Signal, Royal Purple, Daylight, and a Custom look with your own colors, font, and corners — previewed live in **Settings**.
+- **Admin themes:** Console Dark, Paper Light, Ocean, Sunset, and High Contrast, selected independently in the header.
+
 ## What works in this vertical slice
 
 - First-run setup with a generated one-time token and no default password
 - Beginner-friendly admin with only **Home**, **Music**, and **Settings** up front, a guided four-step checklist, drag-and-drop multi-song uploads, plain-language labels, a **Fix my station** recovery button, and all other tabs/fields behind **Show advanced**
+- Theme studio with six built-in station themes, custom brand/background/text colors, serif/sans/mono font styles, rounded/soft/square corners, live preview, and five operator admin themes (Console Dark, Paper Light, Ocean, Sunset, High Contrast)
 - Administrator login, database-backed sessions, CSRF protection, and rate-limited authentication
 - Audio upload and metadata parsing for MP3, FLAC, M4A/AAC, OGG/Opus, and WAV, with SHA-256 duplicate detection
 - Track editing, activation, deletion, and private audio storage

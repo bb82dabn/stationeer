@@ -17,6 +17,7 @@ import {
 import { errorMessage, positiveId, requireAdmin } from './helpers.js';
 import { dropLiveSource } from '../liquidsoap.js';
 import { sha256File } from '../files.js';
+import { listStationThemes, resolveStationTheme, validateStationStyle } from '../themes.js';
 
 const ALLOWED_EXTENSIONS = new Set(['.mp3', '.flac', '.m4a', '.aac', '.ogg', '.oga', '.opus', '.wav']);
 
@@ -254,7 +255,14 @@ export function registerAdminRoutes(app, { db, config, scheduler, relay }) {
 
     admin.get('/api/admin/station', async (_req, reply) => {
       reply.header('Cache-Control', 'no-store');
-      return { station: getStationSettings(db, config), timezone: config.stationTimeZone };
+      const station = getStationSettings(db, config);
+      return {
+        station,
+        timezone: config.stationTimeZone,
+        style: station.style,
+        theme: resolveStationTheme(station.style),
+        themes: listStationThemes()
+      };
     });
 
     admin.patch('/api/admin/station', async (req, reply) => {
@@ -262,7 +270,27 @@ export function registerAdminRoutes(app, { db, config, scheduler, relay }) {
       const result = validateStationInput(req.body || {}, current);
       if (result.error) return reply.code(400).send({ error: result.error });
       setStationSettings(db, result.values);
-      return { station: result.values };
+      const station = getStationSettings(db, config);
+      return {
+        station,
+        style: station.style,
+        theme: resolveStationTheme(station.style),
+        themes: listStationThemes()
+      };
+    });
+
+    admin.patch('/api/admin/station/style', async (req, reply) => {
+      const current = getStationSettings(db, config);
+      const result = validateStationStyle(req.body || {}, current.style);
+      if (result.error) return reply.code(400).send({ error: result.error });
+      setStationSettings(db, { style: result.style });
+      const station = getStationSettings(db, config);
+      return {
+        station,
+        style: station.style,
+        theme: resolveStationTheme(station.style),
+        themes: listStationThemes()
+      };
     });
 
     admin.get('/api/admin/tracks', async (_req, reply) => {

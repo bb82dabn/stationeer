@@ -7,6 +7,9 @@
     csrfToken: null,
     user: null,
     station: null,
+    stationThemes: [],
+    stationTheme: null,
+    stationStyle: null,
     tracks: [],
     blocks: [],
     clocks: [],
@@ -19,6 +22,21 @@
     })()
   };
   const ADVANCED_TABS = ['rotation', 'inbox', 'aidj', 'clocks', 'queue'];
+  const ADMIN_THEMES = ['console', 'paper', 'ocean', 'sunset', 'contrast'];
+  const STYLE_FONTS = {
+    modern: "Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif",
+    serif: "Georgia, Cambria, 'Times New Roman', serif",
+    mono: "'Courier New', ui-monospace, SFMono-Regular, Menlo, monospace"
+  };
+  const STYLE_RADII = { round: '16px', soft: '11px', square: '4px' };
+
+  function applyAdminTheme(name) {
+    const theme = ADMIN_THEMES.includes(name) ? name : 'console';
+    document.documentElement.dataset.uiTheme = theme;
+    const select = $('ui-theme-select');
+    if (select) select.value = theme;
+    try { localStorage.setItem('stationeer.admin.uiTheme', theme); } catch {}
+  }
 
   let toastTimer = null;
 
@@ -847,6 +865,192 @@
     document.querySelector('.start-here')?.classList.toggle('hidden', complete);
   }
 
+  function hexToRgb(hex) {
+    const value = String(hex || '#000000').replace('#', '');
+    return { r: parseInt(value.slice(0, 2), 16), g: parseInt(value.slice(2, 4), 16), b: parseInt(value.slice(4, 6), 16) };
+  }
+
+  function rgbToHex({ r, g, b }) {
+    return `#${[r, g, b].map((value) => Math.max(0, Math.min(255, Math.round(value))).toString(16).padStart(2, '0')).join('')}`;
+  }
+
+  function mixHex(a, b, weight) {
+    const left = hexToRgb(a);
+    const right = hexToRgb(b);
+    return rgbToHex({
+      r: left.r + (right.r - left.r) * weight,
+      g: left.g + (right.g - left.g) * weight,
+      b: left.b + (right.b - left.b) * weight
+    });
+  }
+
+  function luminance(hex) {
+    const { r, g, b } = hexToRgb(hex);
+    const channels = [r, g, b].map((value) => {
+      const c = value / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  }
+
+  function customVarsFor(style) {
+    const bg = style.background || '#0a0d10';
+    const ink = style.text || '#edf2f5';
+    const accent = style.accent || '#f2b84b';
+    return {
+      bg,
+      panel: mixHex(bg, ink, 0.06),
+      panel2: mixHex(bg, ink, 0.11),
+      soft: mixHex(bg, ink, 0.035),
+      inputBg: mixHex(bg, ink, 0.02),
+      ink,
+      muted: mixHex(bg, ink, 0.62),
+      line: mixHex(bg, ink, 0.22),
+      accent,
+      accentInk: luminance(accent) > 0.55 ? '#15110a' : '#ffffff',
+      radius: STYLE_RADII[style.corners || 'round'],
+      font: STYLE_FONTS[style.font || 'modern'],
+      scheme: luminance(bg) > 0.5 ? 'light' : 'dark'
+    };
+  }
+
+  function stationThemeVars() {
+    if (state.stationStyle?.themeId === 'custom') return customVarsFor(state.stationStyle);
+    const preset = state.stationThemes.find((theme) => theme.id === state.stationStyle?.themeId) || state.stationTheme;
+    return preset?.vars || customVarsFor({});
+  }
+
+  function currentThemeMeta() {
+    return state.stationThemes.find((theme) => theme.id === state.stationStyle?.themeId) || state.stationTheme;
+  }
+
+  function syncStyleInputs() {
+    const style = state.stationStyle || { themeId: 'midnight-amber' };
+    const vars = stationThemeVars();
+    const meta = currentThemeMeta();
+    $('style-accent').value = vars.accent;
+    $('style-background').value = vars.bg;
+    $('style-text').value = vars.ink;
+    $('style-font').value = style.themeId === 'custom' ? (style.font || 'modern') : (meta?.font || 'modern');
+    $('style-corners').value = style.themeId === 'custom' ? (style.corners || 'round') : (meta?.corners || 'round');
+  }
+
+  function renderThemeChooser() {
+    const grid = $('theme-grid');
+    if (!grid) return;
+    grid.replaceChildren();
+    const currentId = state.stationStyle?.themeId || 'midnight-amber';
+    const cards = [
+      ...state.stationThemes.map((theme) => ({
+        id: theme.id,
+        name: theme.name,
+        description: theme.description,
+        vars: theme.vars
+      })),
+      {
+        id: 'custom',
+        name: 'Custom look',
+        description: 'Your own colors, font, and corners',
+        vars: currentId === 'custom' ? customVarsFor(state.stationStyle) : stationThemeVars()
+      }
+    ];
+    for (const card of cards) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = `theme-card${card.id === currentId ? ' is-selected' : ''}`;
+      button.setAttribute('aria-pressed', card.id === currentId ? 'true' : 'false');
+      const name = document.createElement('strong');
+      name.textContent = card.name;
+      const description = document.createElement('small');
+      description.textContent = card.description;
+      const swatches = document.createElement('span');
+      swatches.className = 'theme-swatches';
+      for (const color of [card.vars.bg, card.vars.panel, card.vars.accent, card.vars.ink]) {
+        const swatch = document.createElement('span');
+        swatch.className = 'theme-swatch';
+        swatch.style.backgroundColor = color;
+        swatches.appendChild(swatch);
+      }
+      button.append(name, description, swatches);
+      button.addEventListener('click', () => selectStationTheme(card.id));
+      grid.appendChild(button);
+    }
+  }
+
+  function selectStationTheme(id) {
+    const currentVars = stationThemeVars();
+    const currentMeta = currentThemeMeta();
+    if (id === 'custom') {
+      const vars = currentVars;
+      state.stationStyle = {
+        themeId: 'custom',
+        accent: vars.accent,
+        background: vars.bg,
+        text: vars.ink,
+        font: currentMeta?.font || 'modern',
+        corners: currentMeta?.corners || 'round'
+      };
+    } else {
+      state.stationStyle = { themeId: id, accent: '', background: '', text: '', font: '', corners: '' };
+    }
+    syncStyleInputs();
+    renderThemeChooser();
+    updateStylePreview();
+  }
+
+  function onCustomStyleInput() {
+    if (state.stationStyle?.themeId !== 'custom') {
+      const vars = stationThemeVars();
+      const meta = currentThemeMeta();
+      state.stationStyle = {
+        themeId: 'custom',
+        accent: vars.accent,
+        background: vars.bg,
+        text: vars.ink,
+        font: meta?.font || 'modern',
+        corners: meta?.corners || 'round'
+      };
+    }
+    state.stationStyle.accent = $('style-accent').value;
+    state.stationStyle.background = $('style-background').value;
+    state.stationStyle.text = $('style-text').value;
+    state.stationStyle.font = $('style-font').value;
+    state.stationStyle.corners = $('style-corners').value;
+    renderThemeChooser();
+    updateStylePreview();
+  }
+
+  function updateStylePreview() {
+    const preview = $('style-preview');
+    if (!preview) return;
+    const vars = stationThemeVars();
+    preview.style.setProperty('--preview-bg', vars.bg);
+    preview.style.setProperty('--preview-panel', vars.panel);
+    preview.style.setProperty('--preview-line', vars.line);
+    preview.style.setProperty('--preview-ink', vars.ink);
+    preview.style.setProperty('--preview-muted', vars.muted);
+    preview.style.setProperty('--preview-accent', vars.accent);
+    preview.style.setProperty('--preview-accent-ink', vars.accentInk);
+    preview.style.setProperty('--preview-radius', vars.radius);
+    preview.style.setProperty('--preview-font', vars.font);
+    preview.style.colorScheme = vars.scheme || 'dark';
+    $('style-preview-name').textContent = $('station-name-input').value.trim() || 'Your station';
+    $('style-preview-description').textContent = $('station-description-input').value.trim() || 'Your station description';
+  }
+
+  function applyStationData(data) {
+    if (data.station) {
+      state.station = data.station;
+      $('admin-station-name').textContent = data.station.name || 'Stationeer';
+    }
+    if (data.themes) state.stationThemes = data.themes;
+    if (data.style) state.stationStyle = data.style;
+    if (data.theme) state.stationTheme = data.theme;
+    syncStyleInputs();
+    renderThemeChooser();
+    updateStylePreview();
+  }
+
   async function loadStation() {
     const data = await api('/api/admin/station');
     state.station = data.station;
@@ -856,6 +1060,7 @@
     $('station-url-input').value = data.station.publicUrl || '';
     $('station-timezone').textContent = data.timezone || 'UTC';
     $('admin-station-name').textContent = data.station.name || 'Stationeer';
+    applyStationData(data);
   }
 
   async function saveStation(event) {
@@ -870,11 +1075,24 @@
           publicUrl: $('station-url-input').value
         }
       });
-      state.station = data.station;
-      $('admin-station-name').textContent = data.station.name;
+      applyStationData(data);
       toast('Station saved. Your listener page will update in a moment.');
     } catch (err) {
       toast(errorText(err), 'error');
+    }
+  }
+
+  async function saveStationStyle() {
+    const button = $('save-style-button');
+    button.disabled = true;
+    try {
+      const data = await api('/api/admin/station/style', { method: 'PATCH', body: state.stationStyle });
+      applyStationData(data);
+      toast('Station look saved. Open the listener page to see it.');
+    } catch (err) {
+      toast(errorText(err), 'error');
+    } finally {
+      button.disabled = false;
     }
   }
 
@@ -1445,9 +1663,20 @@
     });
 
     $('station-form').addEventListener('submit', saveStation);
+    $('save-style-button').addEventListener('click', saveStationStyle);
+    for (const id of ['style-accent', 'style-background', 'style-text', 'style-font', 'style-corners']) {
+      $(id).addEventListener('input', onCustomStyleInput);
+    }
+    for (const id of ['station-name-input', 'station-description-input']) {
+      $(id).addEventListener('input', updateStylePreview);
+    }
+    $('ui-theme-select').addEventListener('change', (event) => applyAdminTheme(event.target.value));
   }
 
   async function init() {
+    let savedUiTheme = 'console';
+    try { savedUiTheme = localStorage.getItem('stationeer.admin.uiTheme') || 'console'; } catch {}
+    applyAdminTheme(savedUiTheme);
     populateTimeSelects();
     resetClockForm();
     resetRotationForm();

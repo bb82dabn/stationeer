@@ -74,6 +74,15 @@
           <span class="muted small">Signed in as <span id="admin-username" class="mono"></span></span>
         </div>
         <div class="row">
+          <label class="ui-theme-select">Admin theme
+            <select id="ui-theme-select">
+              <option value="console">Console Dark</option>
+              <option value="paper">Paper Light</option>
+              <option value="ocean">Ocean</option>
+              <option value="sunset">Sunset</option>
+              <option value="contrast">High Contrast</option>
+            </select>
+          </label>
           <a href="/" target="_blank" rel="noreferrer">Open listener page</a>
           <button id="logout-button" class="btn-quiet" type="button">Sign out</button>
         </div>
@@ -626,6 +635,57 @@
               <button class="btn-primary" type="submit">Save station</button>
             </div>
           </form>
+        </div>
+        <div class="panel" id="station-look-panel">
+          <h2>Station look</h2>
+          <p class="muted small">Choose how your public listener page looks. You can also make your own colors and preview them before saving.</p>
+          <div class="station-style-grid">
+            <div>
+              <div id="theme-grid" class="theme-grid" role="group" aria-label="Station themes"></div>
+              <details class="advanced-box">
+                <summary>Make your own colors</summary>
+                <div class="form-grid">
+                  <label>Brand color
+                    <input id="style-accent" type="color" value="#f2b84b">
+                  </label>
+                  <label>Background
+                    <input id="style-background" type="color" value="#0a0d10">
+                  </label>
+                  <label>Text color
+                    <input id="style-text" type="color" value="#edf2f5">
+                  </label>
+                  <label>Font style
+                    <select id="style-font">
+                      <option value="modern">Modern sans</option>
+                      <option value="serif">Classic serif</option>
+                      <option value="mono">Retro mono</option>
+                    </select>
+                  </label>
+                  <label>Corner style
+                    <select id="style-corners">
+                      <option value="round">Rounded</option>
+                      <option value="soft">Soft</option>
+                      <option value="square">Square</option>
+                    </select>
+                  </label>
+                </div>
+                <p class="muted small top-gap">Changing a color switches to the Custom look.</p>
+              </details>
+            </div>
+            <div>
+              <div class="theme-preview" id="style-preview" aria-label="Theme preview">
+                <div class="tp-card">
+                  <div class="tp-eyebrow">Live preview</div>
+                  <div class="tp-title" id="style-preview-name">Your station</div>
+                  <div class="tp-muted" id="style-preview-description">Your station description</div>
+                  <button class="tp-btn" type="button">Listen</button>
+                </div>
+              </div>
+              <div class="row top-gap">
+                <button type="button" class="btn-primary" id="save-style-button">Save station look</button>
+              </div>
+            </div>
+          </div>
         </div>
         <div class="panel advanced-only hidden">
           <h2>Airchain notes</h2>

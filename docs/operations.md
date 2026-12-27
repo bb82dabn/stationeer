@@ -35,6 +35,20 @@ Uploads are parsed with `music-metadata`; files whose duration cannot be determi
 
 Deleting a track removes its future scheduled rows and its audio file. A track that has been served to Liquidsoap but has not yet reported playback is protected from deletion and returns `409`.
 
+## Themes and station styling
+
+The **Settings** tab includes a **Station look** panel that styles the public listener page:
+
+- Built-in station themes: Midnight Amber, Electric Cyan, Sunset Coral, Forest Signal, Royal Purple, Daylight
+- **Custom look** with brand color, background color, text color, font style (Modern, Serif, Retro Mono), and corner style (Rounded, Soft, Square)
+- Live preview before saving
+- `PATCH /api/admin/station/style` validates hex colors, enums, and CSRF before saving
+- Public `/api/station` returns a resolved theme; the listener page applies the palette as CSS variables
+
+The admin itself has an independent **Admin theme** picker in the header: Console Dark, Paper Light, Ocean, Sunset, and High Contrast. The admin theme is stored per browser in local storage and does not change the public station theme. Operator credentials, status data, and layout remain unchanged across admin themes.
+
+Custom station themes derive panel, border, and muted colors from the chosen background/text pair and automatically pick a readable accent text color and light/dark browser color scheme. The public stream URL and playback behavior do not change with themes.
+
 ## On Air control and live-source drop
 
 The admin **On Air** tab is the broadcast control center. It shows the delayed public now-playing item, public stream readiness, current delayed relay listeners, live-input state, scheduler state, configured stream delay, the next items from the protected queue, and recent Liquidsoap playback reports.
