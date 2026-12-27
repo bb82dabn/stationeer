@@ -13,8 +13,12 @@
     imports: [],
     ai: null,
     statusTimer: null,
-    activeTab: 'onair'
+    activeTab: 'onair',
+    showAdvanced: (() => {
+      try { return localStorage.getItem('stationeer.admin.advanced') === '1'; } catch { return false; }
+    })()
   };
+  const ADVANCED_TABS = ['clocks', 'queue'];
 
   let toastTimer = null;
 
@@ -718,10 +722,10 @@
 
     $('stat-stream').textContent = streamText;
     $('stat-listeners').textContent = String(listeners);
-    $('stat-live').textContent = isLive ? 'Live input on air' : 'Automation';
+    $('stat-live').textContent = isLive ? 'Live now' : 'Not live';
     $('stat-queue').textContent = String(data.counts?.queued ?? 0);
-    $('stat-tracks').textContent = `${data.counts?.activeTracks ?? 0} / ${data.counts?.tracks ?? 0}`;
-    $('stat-scheduler').textContent = schedulerText;
+    $('stat-tracks').textContent = `${data.counts?.activeTracks ?? 0} songs`;
+    $('stat-scheduler').textContent = schedulerText === 'Active' ? 'Running' : schedulerText === 'Run once' ? 'Ready' : schedulerText;
     $('stat-scheduler').title = scheduler.lastError || (scheduler.lastRun ? `Last run ${new Date(scheduler.lastRun).toLocaleString()}` : '');
     $('admin-station-name').textContent = data.station?.name || 'Stationeer';
 
@@ -741,6 +745,45 @@
     } else {
       $('onair-now-title').textContent = 'Waiting for scheduled audio';
       $('onair-now-artist').textContent = 'Scheduled audio has not reached the delayed public signal yet.';
+    }
+    updateHomeChecklist(data);
+  }
+
+  function updateHomeChecklist(data) {
+    const counts = data.counts || {};
+    const relay = data.relay || {};
+    const streamReady = Boolean(relay.running && relay.primedAt && relay.lastChunkAt);
+    const checks = {
+      name: {
+        done: Boolean(data.station?.name),
+        detail: data.station?.name ? `You called your station “${data.station.name}”.` : 'Give your station a name and description.'
+      },
+      music: {
+        done: Number(counts.activeTracks) > 0,
+        detail: Number(counts.activeTracks) > 0 ? `${counts.activeTracks} song${counts.activeTracks === 1 ? '' : 's'} ready to play.` : 'Upload songs or drop them into the Inbox.'
+      },
+      queue: {
+        done: Number(counts.queued) > 0,
+        detail: Number(counts.queued) > 0 ? `${counts.queued} upcoming item${counts.queued === 1 ? '' : 's'} scheduled.` : 'Add music and turn on a schedule block.'
+      },
+      stream: {
+        done: streamReady,
+        detail: streamReady ? 'Your public stream is ready.' : relay.connecting ? 'Stream is warming up — this takes about 30 seconds.' : 'The stream is not ready yet.'
+      }
+    };
+    let doneCount = 0;
+    for (const [key, check] of Object.entries(checks)) {
+      const el = document.querySelector(`[data-check="${key}"]`);
+      if (!el) continue;
+      if (check.done) doneCount += 1;
+      el.classList.toggle('done', check.done);
+      const detail = el.querySelector('.check-detail');
+      if (detail) detail.textContent = check.detail;
+    }
+    const progress = document.getElementById('checklist-progress');
+    if (progress) {
+      progress.textContent = `${doneCount} of 4 done`;
+      progress.className = `badge ${doneCount === 4 ? 'good' : 'warn'}`;
     }
   }
 
@@ -776,15 +819,22 @@
   }
 
   function importStatusBadge(status) {
+    const labels = {
+      pending: 'Needs review',
+      approved: 'Added',
+      rejected: 'Skipped',
+      duplicate: 'Already in library',
+      failed: 'Could not read'
+    };
     const kind = status === 'approved' ? 'good' : status === 'pending' ? 'warn' : status === 'rejected' ? '' : 'live-badge';
-    return badge(status, kind);
+    return badge(labels[status] || status, kind);
   }
 
   function renderImports(rows) {
     const body = $('imports-body');
     body.replaceChildren();
     if (!rows.length) {
-      body.appendChild(emptyRow(5, 'No files discovered yet. Drop audio into the watch folder or mount a Lidarr folder under data/import/lidarr, then scan.'));
+      body.appendChild(emptyRow(5, 'No files yet. Drop music into the music folder, then press “Scan folder now”.'));
       return;
     }
     for (const item of rows) {
@@ -819,8 +869,8 @@
       const actions = document.createElement('td');
       const row = document.createElement('div');
       row.className = 'row';
-      if (item.status === 'pending') row.appendChild(button('Approve', 'btn-small btn-primary', () => approveImport(item)));
-      if (['pending', 'duplicate', 'failed'].includes(item.status)) row.appendChild(button('Reject', 'btn-small btn-danger', () => rejectImport(item)));
+      if (item.status === 'pending') row.appendChild(button('Add to library', 'btn-small btn-primary', () => approveImport(item)));
+      if (['pending', 'duplicate', 'failed'].includes(item.status)) row.appendChild(button('Skip', 'btn-small btn-danger', () => rejectImport(item)));
       actions.appendChild(row);
       tr.appendChild(actions);
       body.appendChild(tr);
@@ -918,7 +968,7 @@
       toast(errorText(err), 'error');
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Scan now';
+      btn.textContent = 'Scan folder now';
     }
   }
 
@@ -983,6 +1033,11 @@
     }
   }
 
+  function syncAiFields() {
+    const useLlm = $('ai-script-mode').value === 'openai';
+    for (const field of document.querySelectorAll('.ai-llm-field')) field.classList.toggle('hidden', !useLlm);
+  }
+
   function renderAiProfile(data) {
     const profile = data.profile;
     state.ai = data;
@@ -1007,7 +1062,8 @@
     $('ai-status-badge').textContent = profile.enabled ? 'Enabled' : 'Disabled';
     $('ai-status-badge').className = `badge ${profile.enabled ? 'good' : ''}`.trim();
     const inv = data.inventory || {};
-    $('ai-inventory-summary').textContent = `Ready inventory — Station ID: ${inv.station_id || 0} · Time check: ${inv.time_check || 0} · Generic: ${inv.generic || 0}`;
+    $('ai-inventory-summary').textContent = `Ready breaks — Station ID: ${inv.station_id || 0} · Time check: ${inv.time_check || 0} · Generic: ${inv.generic || 0}`;
+    syncAiFields();
     renderAiSegments(data.segments || []);
   }
 
@@ -1110,12 +1166,39 @@
     }, 8000);
   }
 
+  function saveAdvancedPreference() {
+    try { localStorage.setItem('stationeer.admin.advanced', state.showAdvanced ? '1' : '0'); } catch {}
+  }
+
+  function updateNavVisibility() {
+    for (const tab of document.querySelectorAll('.tab-advanced')) {
+      tab.classList.toggle('hidden', !state.showAdvanced);
+    }
+    const toggle = $('advanced-toggle');
+    if (toggle) {
+      toggle.textContent = state.showAdvanced ? 'Hide advanced' : 'Show advanced';
+      toggle.setAttribute('aria-pressed', state.showAdvanced ? 'true' : 'false');
+    }
+  }
+
+  function setAdvanced(show) {
+    state.showAdvanced = Boolean(show);
+    saveAdvancedPreference();
+    updateNavVisibility();
+    if (!state.showAdvanced && ADVANCED_TABS.includes(state.activeTab)) selectTab('onair');
+  }
+
   async function loadAll() {
     await Promise.all([refreshStatus(), loadTracks(), loadInbox(), loadAiDj(), loadClocks(), loadQueue(), loadPlays(), loadStation()]);
     await loadRotation();
   }
 
   function selectTab(name) {
+    if (ADVANCED_TABS.includes(name) && !state.showAdvanced) {
+      state.showAdvanced = true;
+      saveAdvancedPreference();
+      updateNavVisibility();
+    }
     state.activeTab = name;
     for (const tab of document.querySelectorAll('.tab')) {
       tab.classList.toggle('is-active', tab.dataset.tab === name);
@@ -1221,6 +1304,8 @@
     $('import-settings-form').addEventListener('submit', saveImportSettings);
     $('import-scan-button').addEventListener('click', scanImports);
     $('imports-refresh').addEventListener('click', () => loadInbox().catch((err) => toast(errorText(err), 'error')));
+    $('advanced-toggle').addEventListener('click', () => setAdvanced(!state.showAdvanced));
+    $('ai-script-mode').addEventListener('change', syncAiFields);
     $('ai-form').addEventListener('submit', saveAiDj);
     $('ai-render-form').addEventListener('submit', renderAiVoice);
     $('ai-segments-refresh').addEventListener('click', () => loadAiDj().catch((err) => toast(errorText(err), 'error')));
@@ -1274,6 +1359,7 @@
     populateTimeSelects();
     resetClockForm();
     resetRotationForm();
+    updateNavVisibility();
     bindEvents();
     try {
       const setup = await fetch('/api/setup/status', { cache: 'no-store' }).then((response) => response.json());

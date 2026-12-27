@@ -75,26 +75,60 @@
       </header>
 
       <div class="stat-grid" aria-label="Station status">
-        <div class="stat"><span>Public stream</span><strong id="stat-stream">Checking…</strong></div>
+        <div class="stat"><span>Stream</span><strong id="stat-stream">Checking…</strong></div>
         <div class="stat"><span>Listeners</span><strong id="stat-listeners">0</strong></div>
-        <div class="stat"><span>Live input</span><strong id="stat-live">Checking…</strong></div>
-        <div class="stat"><span>Queued items</span><strong id="stat-queue">—</strong></div>
-        <div class="stat"><span>Active tracks</span><strong id="stat-tracks">—</strong></div>
+        <div class="stat"><span>Live show</span><strong id="stat-live">Checking…</strong></div>
+        <div class="stat"><span>Upcoming</span><strong id="stat-queue">—</strong></div>
+        <div class="stat"><span>Music</span><strong id="stat-tracks">—</strong></div>
         <div class="stat"><span>Scheduler</span><strong id="stat-scheduler">—</strong></div>
       </div>
 
       <nav class="tabs" aria-label="Admin sections">
-        <button class="tab is-active" type="button" data-tab="onair">On Air</button>
-        <button class="tab" type="button" data-tab="library">Library</button>
+        <button class="tab is-active" type="button" data-tab="onair">Home</button>
+        <button class="tab" type="button" data-tab="library">Music</button>
+        <button class="tab" type="button" data-tab="rotation">Schedule</button>
         <button class="tab" type="button" data-tab="inbox">Inbox</button>
-        <button class="tab" type="button" data-tab="clocks">Clocks</button>
-        <button class="tab" type="button" data-tab="rotation">Rotation</button>
-        <button class="tab" type="button" data-tab="queue">Queue &amp; history</button>
         <button class="tab" type="button" data-tab="aidj">AI DJ</button>
-        <button class="tab" type="button" data-tab="station">Station</button>
+        <button class="tab" type="button" data-tab="station">Settings</button>
+        <button class="tab tab-advanced hidden" type="button" data-tab="clocks">Clocks</button>
+        <button class="tab tab-advanced hidden" type="button" data-tab="queue">Queue</button>
+        <button class="nav-advanced btn-quiet btn-small" type="button" id="advanced-toggle" aria-pressed="false">Show advanced</button>
       </nav>
 
       <section id="tab-onair" class="tab-panel">
+        <div class="panel start-here">
+          <div class="panel-head">
+            <div>
+              <span class="eyebrow">Start here</span>
+              <h2>Get your station on the air</h2>
+              <p class="muted small">Follow these steps. Everything else has safe defaults.</p>
+            </div>
+            <span class="badge" id="checklist-progress">0 of 4 done</span>
+          </div>
+          <div class="checklist" id="home-checklist">
+            <div class="check-item" data-check="name">
+              <span class="check-icon" aria-hidden="true">✓</span>
+              <div class="check-main"><span class="check-title">Name your station</span><span class="check-detail">Give your station a name and description.</span></div>
+              <button class="btn-small btn-quiet" type="button" data-open-tab="station">Edit</button>
+            </div>
+            <div class="check-item" data-check="music">
+              <span class="check-icon" aria-hidden="true">✓</span>
+              <div class="check-main"><span class="check-title">Add some music</span><span class="check-detail">Upload songs or drop them into the Inbox.</span></div>
+              <button class="btn-small btn-quiet" type="button" data-open-tab="library">Add music</button>
+            </div>
+            <div class="check-item" data-check="queue">
+              <span class="check-icon" aria-hidden="true">✓</span>
+              <div class="check-main"><span class="check-title">Build the schedule</span><span class="check-detail">Music rotates automatically once a block is on.</span></div>
+              <button class="btn-small btn-quiet" type="button" data-open-tab="rotation">Schedule</button>
+            </div>
+            <div class="check-item" data-check="stream">
+              <span class="check-icon" aria-hidden="true">✓</span>
+              <div class="check-main"><span class="check-title">Listen to your stream</span><span class="check-detail">Open the public player and check the signal.</span></div>
+              <a class="btn-small btn-quiet" href="/" target="_blank" rel="noreferrer">Open player</a>
+            </div>
+          </div>
+        </div>
+
         <div class="onair-grid">
           <div class="panel onair-now">
             <div class="panel-head">
@@ -166,41 +200,46 @@
           </div>
           <form id="upload-form" class="stack">
             <div class="form-grid">
-              <label class="span-2">Audio file
+              <label class="span-3">Audio file
                 <input id="upload-file" name="file" type="file" accept=".mp3,.flac,.m4a,.aac,.ogg,.oga,.opus,.wav,audio/*" required>
               </label>
-              <label>Genre
-                <input id="upload-genre" name="genre" type="text" maxlength="100" placeholder="Optional; read from file">
+              <label>Title (optional)
+                <input id="upload-title" name="title" type="text" maxlength="250" placeholder="Read from the file if blank">
               </label>
-              <label>Title override
-                <input id="upload-title" name="title" type="text" maxlength="250" placeholder="Optional; read from file">
+              <label>Artist (optional)
+                <input id="upload-artist" name="artist" type="text" maxlength="250" placeholder="Read from the file if blank">
               </label>
-              <label>Artist override
-                <input id="upload-artist" name="artist" type="text" maxlength="250" placeholder="Optional; read from file">
-              </label>
-              <label>Album override
-                <input id="upload-album" name="album" type="text" maxlength="250" placeholder="Optional; read from file">
-              </label>
-              <label>Energy (1–100)
-                <input id="upload-energy" name="energy" type="number" min="1" max="100" step="1" placeholder="Optional">
-              </label>
-              <label>Rotation weight
-                <input id="upload-weight" name="rotation_weight" type="number" min="0.01" max="100" step="0.01" value="1">
-              </label>
-              <label>Tier
-                <select id="upload-tier" name="tier">
-                  <option>Power</option>
-                  <option>Heavy</option>
-                  <option selected>Medium</option>
-                  <option>Light</option>
-                  <option>Specialty</option>
-                  <option>Recurrent</option>
-                </select>
+              <label>Genre (optional)
+                <input id="upload-genre" name="genre" type="text" maxlength="100" placeholder="Read from the file if blank">
               </label>
             </div>
+            <details class="advanced-box">
+              <summary>Optional track settings</summary>
+              <div class="form-grid">
+                <label>Album
+                  <input id="upload-album" name="album" type="text" maxlength="250" placeholder="Optional">
+                </label>
+                <label>Energy (1–100)
+                  <input id="upload-energy" name="energy" type="number" min="1" max="100" step="1" placeholder="Optional">
+                </label>
+                <label>Play frequency weight
+                  <input id="upload-weight" name="rotation_weight" type="number" min="0.01" max="100" step="0.01" value="1">
+                </label>
+                <label>Track type
+                  <select id="upload-tier" name="tier">
+                    <option>Power</option>
+                    <option>Heavy</option>
+                    <option selected>Medium</option>
+                    <option>Light</option>
+                    <option>Specialty</option>
+                    <option>Recurrent</option>
+                  </select>
+                </label>
+              </div>
+            </details>
             <div class="row">
               <button class="btn-primary" type="submit">Upload and add to library</button>
-              <span class="muted small" id="upload-hint">MP3, FLAC, M4A/AAC, OGG/Opus, or WAV.</span>
+              <span class="muted small" id="upload-hint">MP3, FLAC, M4A/AAC, OGG/Opus, or WAV. Songs start playing automatically once you have a schedule block on.</span>
             </div>
           </form>
         </div>
@@ -229,60 +268,63 @@
           <div class="panel">
             <div class="panel-head">
               <div>
-                <h2>Lidarr connection</h2>
-                <p class="muted small">Connect to your existing Lidarr API. Stationeer never asks for indexer or download-client credentials and never manages downloads.</p>
+                <h2>Add music automatically</h2>
+                <p class="muted small">Drop audio files into the music folder and Stationeer will find them. Your original files are never changed or deleted.</p>
               </div>
             </div>
-            <form id="lidarr-form" class="stack">
-              <label>Lidarr URL
-                <input id="lidarr-url" type="url" placeholder="http://lidarr:8686">
-              </label>
-              <label>API key
-                <input id="lidarr-api-key" type="password" autocomplete="off" placeholder="Leave blank to keep the saved key">
-              </label>
+            <form id="import-settings-form" class="stack">
+              <div class="notice">Music folder: <span class="mono" id="import-watch-dir">/data/import</span></div>
+              <label class="checkbox-line"><input id="import-auto-approve" type="checkbox"> Add new files automatically (skip review)</label>
+              <p class="muted small">Leave this off to approve each file yourself. That is safer while you are getting started.</p>
               <div class="row">
-                <label class="checkbox-line"><input id="lidarr-enabled" type="checkbox"> Enabled</label>
-                <label class="checkbox-line"><input id="lidarr-clear-key" type="checkbox"> Clear saved API key</label>
+                <button class="btn-primary" type="submit">Save</button>
+                <button class="btn-quiet" type="button" id="import-scan-button">Scan folder now</button>
               </div>
-              <div class="row">
-                <button class="btn-primary" type="submit">Save Lidarr connection</button>
-                <button class="btn-quiet" type="button" id="lidarr-test-button">Test connection</button>
-              </div>
-              <div class="notice" id="lidarr-test-status">API keys are encrypted and never returned by the API.</div>
+              <div class="notice" id="import-last-scan">No scan has run yet.</div>
             </form>
           </div>
           <div class="panel">
             <div class="panel-head">
               <div>
-                <h2>Watch folder</h2>
-                <p class="muted small">Audio files dropped into the watch folder are discovered into the Inbox. A <span class="mono">lidarr/</span> subfolder is tagged as Lidarr provenance. Source files are never modified or deleted.</p>
+                <h2>Lidarr (optional)</h2>
+                <p class="muted small">Already use Lidarr? Connect it here to check the link. Music from your Lidarr folder still comes in through the music folder on the left.</p>
               </div>
             </div>
-            <form id="import-settings-form" class="stack">
-              <div class="notice">Watch folder: <span class="mono" id="import-watch-dir">/data/import</span></div>
-              <label class="checkbox-line"><input id="import-auto-approve" type="checkbox"> Automatically approve new audio files</label>
-              <p class="muted small">Manual review is recommended. When auto-approve is enabled, valid files are copied into the library and scheduled immediately.</p>
-              <div class="row">
-                <button class="btn-primary" type="submit">Save import settings</button>
-                <button class="btn-quiet" type="button" id="import-scan-button">Scan now</button>
-              </div>
-              <div class="notice" id="import-last-scan">No scan has run yet.</div>
-            </form>
+            <details class="advanced-box">
+              <summary>Connect to Lidarr</summary>
+              <form id="lidarr-form" class="stack">
+                <label>Lidarr URL
+                  <input id="lidarr-url" type="url" placeholder="http://lidarr:8686">
+                </label>
+                <label>API key
+                  <input id="lidarr-api-key" type="password" autocomplete="off" placeholder="Leave blank to keep the saved key">
+                </label>
+                <div class="row">
+                  <label class="checkbox-line"><input id="lidarr-enabled" type="checkbox"> Enabled</label>
+                  <label class="checkbox-line"><input id="lidarr-clear-key" type="checkbox"> Clear saved API key</label>
+                </div>
+                <div class="row">
+                  <button class="btn-primary" type="submit">Save Lidarr connection</button>
+                  <button class="btn-quiet" type="button" id="lidarr-test-button">Test connection</button>
+                </div>
+                <div class="notice" id="lidarr-test-status">API keys are encrypted and never shown again.</div>
+              </form>
+            </details>
           </div>
         </div>
 
         <div class="panel">
           <div class="panel-head">
             <div>
-              <h2>Acquisition inbox</h2>
-              <p class="muted small">Approve pending files to copy them into the Stationeer library. Duplicates are detected by content hash. Rejecting leaves the source file untouched.</p>
+              <h2>Files waiting for you</h2>
+              <p class="muted small">Approve a file to add it to your music library. Skip it to leave your original file right where it is.</p>
             </div>
             <button class="btn-quiet btn-small" type="button" id="imports-refresh">Refresh</button>
           </div>
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>Track</th><th>Source</th><th>Details</th><th>Status</th><th>Actions</th></tr>
+                <tr><th>Track</th><th>Where it came from</th><th>Details</th><th>Status</th><th>Actions</th></tr>
               </thead>
               <tbody id="imports-body"></tbody>
             </table>
@@ -355,15 +397,13 @@
         </div>
 
         <div class="panel">
-          <h2 id="rotation-form-title">Add rotation block</h2>
+          <h2 id="rotation-form-title">Add a schedule block</h2>
+          <p class="muted small">A block tells the station what to play during a time window. Leave genres blank to play all of your music.</p>
           <form id="rotation-form" class="stack">
             <input id="rotation-id" type="hidden">
             <div class="form-grid">
-              <label>Block name
+              <label>What should we call this block?
                 <input id="rotation-name" type="text" required maxlength="100" value="New block">
-              </label>
-              <label>Clock
-                <select id="rotation-clock"></select>
               </label>
               <label>Start time
                 <select id="rotation-start" required></select>
@@ -371,26 +411,8 @@
               <label>End time
                 <select id="rotation-end" required></select>
               </label>
-              <label>Genres (comma-separated, blank = all)
-                <input id="rotation-genres" type="text" placeholder="Rock, Jazz">
-              </label>
-              <label>Minimum energy
-                <input id="rotation-min-energy" type="number" min="1" max="100" step="1" placeholder="Any">
-              </label>
-              <label>Maximum energy
-                <input id="rotation-max-energy" type="number" min="1" max="100" step="1" placeholder="Any">
-              </label>
-              <label>Priority
-                <input id="rotation-priority" type="number" min="-100" max="100" step="1" value="0">
-              </label>
-              <label>Block weight
-                <input id="rotation-weight" type="number" min="0.01" max="100" step="0.01" value="1">
-              </label>
-              <label>Artist separation (minutes)
-                <input id="rotation-artist-gap" type="number" min="0" max="1440" step="1" value="60">
-              </label>
-              <label>Track gap (minutes)
-                <input id="rotation-track-gap" type="number" min="0" max="1440" step="1" value="120">
+              <label>Genres (optional)
+                <input id="rotation-genres" type="text" placeholder="Rock, Jazz — leave blank for everything">
               </label>
               <div class="span-2">
                 <span class="muted small">Days</span>
@@ -404,8 +426,34 @@
                   <label class="day-check"><input type="checkbox" value="6" checked> Sat</label>
                 </div>
               </div>
-              <label class="checkbox-line"><input id="rotation-enabled" type="checkbox" checked> Enabled</label>
+              <label class="checkbox-line"><input id="rotation-enabled" type="checkbox" checked> Turn this block on</label>
             </div>
+            <details class="advanced-box">
+              <summary>Advanced schedule options</summary>
+              <div class="form-grid">
+                <label>Format / clock
+                  <select id="rotation-clock"></select>
+                </label>
+                <label>Minimum energy
+                  <input id="rotation-min-energy" type="number" min="1" max="100" step="1" placeholder="Any">
+                </label>
+                <label>Maximum energy
+                  <input id="rotation-max-energy" type="number" min="1" max="100" step="1" placeholder="Any">
+                </label>
+                <label>Priority
+                  <input id="rotation-priority" type="number" min="-100" max="100" step="1" value="0">
+                </label>
+                <label>Block weight
+                  <input id="rotation-weight" type="number" min="0.01" max="100" step="0.01" value="1">
+                </label>
+                <label>Artist separation (minutes)
+                  <input id="rotation-artist-gap" type="number" min="0" max="1440" step="1" value="60">
+                </label>
+                <label>Track gap (minutes)
+                  <input id="rotation-track-gap" type="number" min="0" max="1440" step="1" value="120">
+                </label>
+              </div>
+            </details>
             <div class="row">
               <button class="btn-primary" type="submit" id="rotation-submit">Add block</button>
               <button class="btn-quiet hidden" type="button" id="rotation-cancel">Cancel edit</button>
@@ -462,53 +510,58 @@
           </div>
           <form id="ai-form" class="stack">
             <div class="form-grid">
-              <label class="checkbox-line"><input id="ai-enabled" type="checkbox"> Enable AI DJ</label>
-              <label>Persona name
+              <label class="checkbox-line"><input id="ai-enabled" type="checkbox"> Turn AI DJ on</label>
+              <label>DJ name
                 <input id="ai-persona" type="text" maxlength="80" required>
               </label>
-              <label>Script mode
+              <label>How should the DJ write?
                 <select id="ai-script-mode">
-                  <option value="template">Templates (no LLM)</option>
-                  <option value="openai">OpenAI-compatible LLM</option>
+                  <option value="template">Simple templates (no AI needed)</option>
+                  <option value="openai">AI-written scripts (OpenAI-compatible)</option>
                 </select>
               </label>
-              <label>LLM endpoint URL
+              <label class="ai-llm-field">AI writing service URL
                 <input id="ai-llm-url" type="url" placeholder="http://ollama:11434/v1/chat/completions">
               </label>
-              <label>LLM model
+              <label class="ai-llm-field">AI writing model
                 <input id="ai-llm-model" type="text" maxlength="120" placeholder="llama3.1">
               </label>
-              <label>LLM API key
-                <input id="ai-llm-key" type="password" autocomplete="off" placeholder="Leave blank to keep saved key">
-              </label>
-              <label>TTS provider
-                <select id="ai-tts-provider">
-                  <option value="openai">OpenAI-compatible /v1/audio/speech</option>
-                  <option value="selfhosted">Stationeer self-hosted /synthesize</option>
-                </select>
-              </label>
-              <label>TTS endpoint URL
+              <label>Voice service URL
                 <input id="ai-tts-url" type="url" placeholder="http://kokoro:8880/v1/audio/speech">
-              </label>
-              <label>TTS model
-                <input id="ai-tts-model" type="text" maxlength="120" placeholder="kokoro">
               </label>
               <label>Voice
                 <input id="ai-tts-voice" type="text" maxlength="120" placeholder="af_heart">
               </label>
-              <label>TTS API key
-                <input id="ai-tts-key" type="password" autocomplete="off" placeholder="Optional; leave blank to keep saved key">
-              </label>
-              <label>Max words per break
-                <input id="ai-max-words" type="number" min="5" max="120" step="1" value="30">
-              </label>
-              <label>Inventory per kind
-                <input id="ai-inventory" type="number" min="0" max="5" step="1" value="1">
-              </label>
-              <label class="checkbox-line"><input id="ai-auto-render" type="checkbox"> Auto-render ready inventory</label>
-              <label class="checkbox-line"><input id="ai-clear-llm" type="checkbox"> Clear saved LLM key</label>
-              <label class="checkbox-line"><input id="ai-clear-tts" type="checkbox"> Clear saved TTS key</label>
             </div>
+            <details class="advanced-box">
+              <summary>Advanced voice setup</summary>
+              <div class="form-grid">
+                <label class="ai-llm-field">AI writing API key
+                  <input id="ai-llm-key" type="password" autocomplete="off" placeholder="Leave blank to keep saved key">
+                </label>
+                <label class="checkbox-line ai-llm-field"><input id="ai-clear-llm" type="checkbox"> Clear saved AI writing key</label>
+                <label>Voice service type
+                  <select id="ai-tts-provider">
+                    <option value="openai">OpenAI-compatible /v1/audio/speech</option>
+                    <option value="selfhosted">Stationeer self-hosted /synthesize</option>
+                  </select>
+                </label>
+                <label>Voice model
+                  <input id="ai-tts-model" type="text" maxlength="120" placeholder="kokoro">
+                </label>
+                <label>Voice service API key
+                  <input id="ai-tts-key" type="password" autocomplete="off" placeholder="Optional; leave blank to keep saved key">
+                </label>
+                <label class="checkbox-line"><input id="ai-clear-tts" type="checkbox"> Clear saved voice service key</label>
+                <label>Maximum words per break
+                  <input id="ai-max-words" type="number" min="5" max="120" step="1" value="30">
+                </label>
+                <label>Ready breaks to keep on hand
+                  <input id="ai-inventory" type="number" min="0" max="5" step="1" value="1">
+                </label>
+                <label class="checkbox-line"><input id="ai-auto-render" type="checkbox"> Make new voice breaks automatically</label>
+              </div>
+            </details>
             <div class="row">
               <button class="btn-primary" type="submit">Save AI DJ settings</button>
               <span class="muted small" id="ai-inventory-summary"></span>
@@ -565,8 +618,8 @@
 
       <section id="tab-station" class="tab-panel hidden">
         <div class="panel">
-          <h2>Station identity</h2>
-          <p class="muted small">These values power the public station API and listener page. Stream encoder labels are configured in <span class="mono">.env</span> and require a service restart to change.</p>
+          <h2>Station settings</h2>
+          <p class="muted small">These words appear on your public player page. The stream label is set in <span class="mono">.env</span> and updates after a restart.</p>
           <form id="station-form" class="stack">
             <div class="form-grid">
               <label>Station name
@@ -575,7 +628,7 @@
               <label>Genre
                 <input id="station-genre-input" type="text" maxlength="100">
               </label>
-              <label class="span-2">Public URL
+              <label class="span-2">Public website address (optional)
                 <input id="station-url-input" type="url" maxlength="500">
               </label>
               <label class="span-3">Description

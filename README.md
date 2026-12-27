@@ -18,9 +18,9 @@ Screenshots show the **Night Signal Radio** demo station running on Stationeer.
 | --- | --- |
 | ![Stationeer acquisition inbox](docs/screenshots/admin-inbox.png) | ![Stationeer AI DJ control](docs/screenshots/admin-aidj.png) |
 
-| Library and upload | Clock editor |
+| Music library and upload | Clock editor (advanced) |
 | --- | --- |
-| ![Stationeer library admin](docs/screenshots/admin-library.png) | ![Stationeer clock editor](docs/screenshots/admin-clocks.png) |
+| ![Stationeer music library admin](docs/screenshots/admin-library.png) | ![Stationeer clock editor](docs/screenshots/admin-clocks.png) |
 
 | Queue and play history | Mobile listener |
 | --- | --- |
@@ -29,6 +29,7 @@ Screenshots show the **Night Signal Radio** demo station running on Stationeer.
 ## What works in this vertical slice
 
 - First-run setup with a generated one-time token and no default password
+- Beginner-friendly admin with a four-step Home checklist, plain-language forms, optional fields tucked behind “Advanced”, and advanced tabs hidden until requested
 - Administrator login, database-backed sessions, CSRF protection, and rate-limited authentication
 - Audio upload and metadata parsing for MP3, FLAC, M4A/AAC, OGG/Opus, and WAV, with SHA-256 duplicate detection
 - Track editing, activation, deletion, and private audio storage
@@ -63,12 +64,13 @@ docker compose up -d --build
 grep '^SETUP_TOKEN=' .env
 ```
 
-Open <http://localhost:3738/admin>, enter the setup token, create the administrator account, and give the station a name. Then:
+Open <http://localhost:3738/admin>, enter the setup token, create the administrator account, and give the station a name. Then follow the **Home** checklist:
 
-1. Upload an audio file in **Library**.
-2. Confirm the **Always On** rotation block is enabled under **Rotation**.
-3. Open **Queue & history** and verify the queue has upcoming items.
-4. Open <http://localhost:3738> and press **Listen**.
+1. Add an audio file in **Music**.
+2. Leave the default **Always On** schedule block enabled under **Schedule**.
+3. Open <http://localhost:3738> and press **Listen**.
+
+Clocks, the full queue, advanced scheduling, voice setup, and import connection details are still available under **Show advanced** and the collapsed optional panels.
 
 The stream takes up to about 40 seconds to become ready after startup: Liquidsoap starts, connects to Icecast, and the backend fills the configured delay window.
 
@@ -125,7 +127,7 @@ Common `.env` values:
 
 Generated secret variables (`INTERNAL_TOKEN`, `SETUP_TOKEN`, `SETTINGS_ENCRYPTION_KEY`, Icecast passwords, and `LIVE_PASSWORD`) should be left to the initializer. Rotating a secret requires recreating the affected services; read `docs/operations.md`. Changing `SETTINGS_ENCRYPTION_KEY` makes saved Lidarr, LLM, and TTS keys unreadable until they are entered again.
 
-Settings changed in the admin **Station** tab update the public station API and listener page. Encoder labels and Liquidsoap settings come from `.env` and require container recreation.
+Settings changed in the admin **Settings** tab update the public station API and listener page. Encoder labels and Liquidsoap settings come from `.env` and require container recreation.
 
 ## Acquisition Inbox and Lidarr
 
