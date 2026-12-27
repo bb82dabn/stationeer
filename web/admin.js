@@ -10,6 +10,7 @@
     stationThemes: [],
     stationTheme: null,
     stationStyle: null,
+    branding: null,
     tracks: [],
     blocks: [],
     clocks: [],
@@ -933,6 +934,7 @@
     $('style-text').value = vars.ink;
     $('style-font').value = style.themeId === 'custom' ? (style.font || 'modern') : (meta?.font || 'modern');
     $('style-corners').value = style.themeId === 'custom' ? (style.corners || 'round') : (meta?.corners || 'round');
+    $('style-background-mode').value = style.backgroundMode || 'color';
   }
 
   function renderThemeChooser() {
@@ -988,10 +990,14 @@
         background: vars.bg,
         text: vars.ink,
         font: currentMeta?.font || 'modern',
-        corners: currentMeta?.corners || 'round'
+        corners: currentMeta?.corners || 'round',
+        backgroundMode: state.stationStyle?.backgroundMode || 'color'
       };
     } else {
-      state.stationStyle = { themeId: id, accent: '', background: '', text: '', font: '', corners: '' };
+      state.stationStyle = {
+        themeId: id, accent: '', background: '', text: '', font: '', corners: '',
+        backgroundMode: state.stationStyle?.backgroundMode || 'color'
+      };
     }
     syncStyleInputs();
     renderThemeChooser();
@@ -1008,7 +1014,8 @@
         background: vars.bg,
         text: vars.ink,
         font: meta?.font || 'modern',
-        corners: meta?.corners || 'round'
+        corners: meta?.corners || 'round',
+        backgroundMode: state.stationStyle?.backgroundMode || 'color'
       };
     }
     state.stationStyle.accent = $('style-accent').value;
@@ -1018,6 +1025,26 @@
     state.stationStyle.corners = $('style-corners').value;
     renderThemeChooser();
     updateStylePreview();
+  }
+
+  function updateBrandingControls() {
+    const branding = state.branding || {};
+    $('remove-logo-button')?.classList.toggle('hidden', !branding.hasLogo);
+    $('remove-background-button')?.classList.toggle('hidden', !branding.hasBackground);
+    const logo = $('style-preview-logo');
+    const mark = $('style-preview-mark');
+    if (!logo || !mark) return;
+    if (branding.logoUrl) {
+      logo.src = branding.logoUrl;
+      logo.hidden = false;
+      mark.hidden = true;
+    } else {
+      logo.hidden = true;
+      logo.removeAttribute('src');
+      mark.hidden = false;
+      const name = $('station-name-input').value.trim() || 'Your station';
+      mark.textContent = name.charAt(0).toUpperCase() || 'N';
+    }
   }
 
   function updateStylePreview() {
@@ -1034,8 +1061,18 @@
     preview.style.setProperty('--preview-radius', vars.radius);
     preview.style.setProperty('--preview-font', vars.font);
     preview.style.colorScheme = vars.scheme || 'dark';
+    const mode = state.stationStyle?.backgroundMode || 'color';
+    const photoUrl = mode === 'photo' ? state.branding?.backgroundUrl : null;
+    if (photoUrl) {
+      preview.classList.add('has-photo');
+      preview.style.backgroundImage = `linear-gradient(color-mix(in srgb, ${vars.bg} 72%, transparent), color-mix(in srgb, ${vars.bg} 88%, transparent)), url("${photoUrl}")`;
+    } else {
+      preview.classList.remove('has-photo');
+      preview.style.removeProperty('background-image');
+    }
     $('style-preview-name').textContent = $('station-name-input').value.trim() || 'Your station';
     $('style-preview-description').textContent = $('station-description-input').value.trim() || 'Your station description';
+    updateBrandingControls();
   }
 
   function applyStationData(data) {
@@ -1046,9 +1083,38 @@
     if (data.themes) state.stationThemes = data.themes;
     if (data.style) state.stationStyle = data.style;
     if (data.theme) state.stationTheme = data.theme;
+    if (data.branding) state.branding = data.branding;
     syncStyleInputs();
     renderThemeChooser();
     updateStylePreview();
+  }
+
+  async function uploadBrandAsset(asset, input) {
+    const file = input.files?.[0];
+    if (!file) return;
+    const formData = new FormData();
+    formData.append('file', file, file.name);
+    try {
+      const data = await api(`/api/admin/station/${asset}`, { method: 'POST', formData });
+      input.value = '';
+      applyStationData(data);
+      toast(asset === 'logo' ? 'Station logo uploaded.' : 'Background image uploaded.');
+    } catch (err) {
+      input.value = '';
+      toast(errorText(err), 'error');
+    }
+  }
+
+  async function removeBrandAsset(asset) {
+    const label = asset === 'logo' ? 'station logo' : 'background image';
+    if (!window.confirm(`Remove the ${label}?`)) return;
+    try {
+      const data = await api(`/api/admin/station/${asset}`, { method: 'DELETE' });
+      applyStationData(data);
+      toast(`${asset === 'logo' ? 'Logo' : 'Background'} removed.`);
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
   }
 
   async function loadStation() {
@@ -1667,6 +1733,17 @@
     for (const id of ['style-accent', 'style-background', 'style-text', 'style-font', 'style-corners']) {
       $(id).addEventListener('input', onCustomStyleInput);
     }
+    $('style-background-mode').addEventListener('change', () => {
+      if (!state.stationStyle) state.stationStyle = { themeId: 'midnight-amber', backgroundMode: 'color' };
+      state.stationStyle.backgroundMode = $('style-background-mode').value;
+      updateStylePreview();
+    });
+    $('upload-logo-button').addEventListener('click', () => $('logo-file').click());
+    $('logo-file').addEventListener('change', () => uploadBrandAsset('logo', $('logo-file')));
+    $('remove-logo-button').addEventListener('click', () => removeBrandAsset('logo'));
+    $('upload-background-button').addEventListener('click', () => $('background-file').click());
+    $('background-file').addEventListener('change', () => uploadBrandAsset('background', $('background-file')));
+    $('remove-background-button').addEventListener('click', () => removeBrandAsset('background'));
     for (const id of ['station-name-input', 'station-description-input']) {
       $(id).addEventListener('input', updateStylePreview);
     }

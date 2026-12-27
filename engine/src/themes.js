@@ -103,13 +103,15 @@ export const STATION_THEMES = [
 ];
 
 export const STATION_THEME_IDS = new Set([...STATION_THEMES.map((theme) => theme.id), 'custom']);
+export const BACKGROUND_MODES = new Set(['color', 'photo', 'album-art']);
 export const DEFAULT_STATION_STYLE = Object.freeze({
   themeId: 'midnight-amber',
   accent: '',
   background: '',
   text: '',
   font: '',
-  corners: ''
+  corners: '',
+  backgroundMode: 'color'
 });
 
 function clampByte(value) {
@@ -161,7 +163,8 @@ export function normalizeStoredStationStyle(style) {
     background: isHexColor(stored.background) ? stored.background.toLowerCase() : '',
     text: isHexColor(stored.text) ? stored.text.toLowerCase() : '',
     font: Object.hasOwn(FONT_STACKS, stored.font) ? stored.font : '',
-    corners: Object.hasOwn(CORNER_RADII, stored.corners) ? stored.corners : ''
+    corners: Object.hasOwn(CORNER_RADII, stored.corners) ? stored.corners : '',
+    backgroundMode: BACKGROUND_MODES.has(stored.backgroundMode) ? stored.backgroundMode : 'color'
   };
 }
 
@@ -169,6 +172,8 @@ export function validateStationStyle(body = {}, currentStyle = DEFAULT_STATION_S
   const current = normalizeStoredStationStyle(currentStyle);
   const themeId = body.themeId !== undefined ? String(body.themeId) : current.themeId;
   if (!STATION_THEME_IDS.has(themeId)) return { error: 'Unknown station theme' };
+  const backgroundMode = String(body.backgroundMode ?? current.backgroundMode ?? 'color');
+  if (!BACKGROUND_MODES.has(backgroundMode)) return { error: 'Background style must be color, photo, or album-art' };
   if (themeId !== 'custom') {
     const presetTheme = STATION_THEMES.find((theme) => theme.id === themeId);
     return {
@@ -178,7 +183,8 @@ export function validateStationStyle(body = {}, currentStyle = DEFAULT_STATION_S
         background: '',
         text: '',
         font: presetTheme.font,
-        corners: presetTheme.corners
+        corners: presetTheme.corners,
+        backgroundMode
       }
     };
   }
@@ -194,7 +200,7 @@ export function validateStationStyle(body = {}, currentStyle = DEFAULT_STATION_S
   const corners = String(body.corners ?? current.corners ?? 'round');
   if (!Object.hasOwn(FONT_STACKS, font)) return { error: 'Font style must be modern, serif, or mono' };
   if (!Object.hasOwn(CORNER_RADII, corners)) return { error: 'Corner style must be round, soft, or square' };
-  return { style: { themeId: 'custom', accent, background, text, font, corners } };
+  return { style: { themeId: 'custom', accent, background, text, font, corners, backgroundMode } };
 }
 
 export function resolveStationTheme(styleInput) {

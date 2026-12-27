@@ -238,6 +238,14 @@ export const MIGRATIONS = [
       CREATE INDEX idx_voice_segments_inventory ON voice_segments(status, kind, played_at);
       CREATE INDEX idx_voice_segments_track ON voice_segments(track_id);
     `
+  },
+  {
+    version: 4,
+    name: 'album_art_covers',
+    sql: `
+      ALTER TABLE tracks ADD COLUMN cover_filename TEXT;
+      ALTER TABLE tracks ADD COLUMN cover_mime TEXT;
+    `
   }
 ];
 

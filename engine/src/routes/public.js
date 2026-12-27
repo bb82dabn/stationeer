@@ -1,5 +1,6 @@
 import { getStationSettings, isSetupComplete } from '../db.js';
 import { resolveStationTheme } from '../themes.js';
+import { getBrandingState } from '../branding.js';
 
 export function registerPublicRoutes(app, { db, config, scheduler, relay }) {
   app.get('/api/station', async (_req, reply) => {
@@ -12,6 +13,7 @@ export function registerPublicRoutes(app, { db, config, scheduler, relay }) {
       genre: station.genre,
       publicUrl: station.publicUrl,
       theme: resolveStationTheme(station.style),
+      branding: getBrandingState(db, station.style),
       streamUrl: '/stream-stable',
       stableDelaySeconds: Math.round(config.stableStreamDelayMs / 1000),
       setupRequired,

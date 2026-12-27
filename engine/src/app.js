@@ -15,6 +15,7 @@ import { registerInternalRoutes } from './routes/internal.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerAcquisitionRoutes } from './routes/acquisition.js';
 import { registerAiDjRoutes } from './routes/ai_dj.js';
+import { registerBrandingPublicRoutes } from './branding.js';
 import { createScheduler } from './scheduler/index.js';
 import { createImporter } from './integrations/importer.js';
 import { createAiDj } from './ai_dj.js';
@@ -25,6 +26,8 @@ export async function buildApp(config = loadConfig(), options = {}) {
   validateRuntimeConfig(config);
   mkdirSync(config.dataDir, { recursive: true });
   mkdirSync(config.uploadDir, { recursive: true });
+  mkdirSync(config.brandingDir, { recursive: true });
+  mkdirSync(config.coversDir, { recursive: true });
   mkdirSync(config.backupDir, { recursive: true });
   mkdirSync(config.importDir, { recursive: true });
 
@@ -95,6 +98,7 @@ export async function buildApp(config = loadConfig(), options = {}) {
   registerAdminRoutes(app, context);
   registerAcquisitionRoutes(app, context);
   registerAiDjRoutes(app, context);
+  registerBrandingPublicRoutes(app, context);
 
   app.get('/healthz', {
     config: { rateLimit: { max: 120, timeWindow: '1 minute' } }

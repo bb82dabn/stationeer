@@ -33,6 +33,8 @@ export function loadConfig(env = process.env, overrides = {}) {
     dataDir,
     dbPath: absolute(env.DB_PATH || join(dataDir, 'stationeer.sqlite')),
     uploadDir: absolute(env.UPLOAD_DIR || join(dataDir, 'uploads')),
+    brandingDir: absolute(env.BRANDING_DIR || join(dataDir, 'branding')),
+    coversDir: absolute(env.COVERS_DIR || join(dataDir, 'covers')),
     backupDir: absolute(env.BACKUP_DIR || join(dataDir, 'backups')),
     webDir: absolute(env.WEB_DIR || join(REPO_ROOT, 'web')),
     liquidsoapUploadDir: env.LIQUIDSOAP_UPLOAD_DIR || '/uploads',

@@ -617,21 +617,24 @@ export function createScheduler({ db, config, logger = null, rng = Math.random, 
       return { live: true, title: 'Live broadcast', artist: station.name, source: live.source, startedAt: live.occurredAt };
     }
     const row = db.prepare(`
-      SELECT pl.id, pl.track_id, pl.title, pl.artist, pl.started_at, pl.duration_seconds, pl.source
+      SELECT pl.id, pl.track_id, pl.title, pl.artist, pl.started_at, pl.duration_seconds, pl.source,
+             t.cover_filename
         FROM play_log pl
+        LEFT JOIN tracks t ON t.id = pl.track_id
        WHERE pl.started_at <= ?
          AND (pl.duration_seconds IS NULL OR pl.started_at + (pl.duration_seconds * 1000) + 15000 > ?)
        ORDER BY pl.started_at DESC, pl.id DESC
        LIMIT 1
     `).get(cutoff, cutoff);
-    if (!row) return { live: false, title: null, artist: null, source: null, startedAt: null };
+    if (!row) return { live: false, title: null, artist: null, source: null, startedAt: null, coverUrl: null };
     return {
       live: false,
       trackId: row.track_id,
       title: row.title,
       artist: row.artist,
       source: row.source,
-      startedAt: row.started_at
+      startedAt: row.started_at,
+      coverUrl: row.cover_filename ? `/covers/${encodeURIComponent(row.cover_filename)}` : null
     };
   }
 

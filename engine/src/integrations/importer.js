@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { parseFile } from 'music-metadata';
 import { ALLOWED_AUDIO_EXTENSIONS, sha256File } from '../files.js';
 import { getSettingJson, setSetting } from '../db.js';
+import { writeCoverFile } from '../branding.js';
 
 function importError(message, statusCode = 400) {
   const error = new Error(message);
@@ -258,8 +259,15 @@ export function createImporter({ db, config, scheduler, logger = null, parseFile
     const filename = `${randomUUID()}${ext}`;
     const target = join(config.uploadDir, filename);
     await copyFile(row.source_path, target);
+    let cover = null;
     try {
       await chmod(target, 0o600);
+      try {
+        const metadata = await parseFileFn(row.source_path, { duration: true });
+        cover = await writeCoverFile(config, metadata);
+      } catch (err) {
+        logger?.warn?.({ err, importId: id }, '[importer] cover extraction failed');
+      }
       const now = Date.now();
       let trackId;
       try {
@@ -268,8 +276,8 @@ export function createImporter({ db, config, scheduler, logger = null, parseFile
             INSERT INTO tracks
               (filename, original_name, title, artist, album, genre, duration_seconds, format,
                bitrate, size_bytes, active, rotation_weight, tier, content_hash, source_type,
-               source_path, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 'Medium', ?, ?, ?, ?, ?)
+               source_path, cover_filename, cover_mime, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 'Medium', ?, ?, ?, ?, ?, ?, ?)
           `).run(
             filename,
             row.filename,
@@ -284,6 +292,8 @@ export function createImporter({ db, config, scheduler, logger = null, parseFile
             row.content_hash,
             row.source_type,
             row.source_path,
+            cover?.filename || null,
+            cover?.mime || null,
             now,
             now
           );
@@ -297,6 +307,7 @@ export function createImporter({ db, config, scheduler, logger = null, parseFile
         })();
       } catch (err) {
         await unlink(target).catch(() => {});
+        if (cover?.filename) await unlink(join(config.coversDir, cover.filename)).catch(() => {});
         if (/UNIQUE constraint failed: tracks\.content_hash/.test(String(err.message))) {
           throw importError('This audio file is already in the library', 409);
         }

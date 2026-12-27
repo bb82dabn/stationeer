@@ -1,5 +1,5 @@
 import { createWriteStream, existsSync, statSync, unlinkSync } from 'node:fs';
-import { rename, rm, stat } from 'node:fs/promises';
+import { rename, rm, stat, unlink } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
@@ -18,6 +18,18 @@ import { errorMessage, positiveId, requireAdmin } from './helpers.js';
 import { dropLiveSource } from '../liquidsoap.js';
 import { sha256File } from '../files.js';
 import { listStationThemes, resolveStationTheme, validateStationStyle } from '../themes.js';
+import { getBrandingState, removeBrandingAsset, saveBrandingAsset, writeCoverFile } from '../branding.js';
+
+function stationResponse(db, config) {
+  const station = getStationSettings(db, config);
+  return {
+    station,
+    style: station.style,
+    theme: resolveStationTheme(station.style),
+    themes: listStationThemes(),
+    branding: getBrandingState(db, station.style)
+  };
+}
 
 const ALLOWED_EXTENSIONS = new Set(['.mp3', '.flac', '.m4a', '.aac', '.ogg', '.oga', '.opus', '.wav']);
 
@@ -255,14 +267,7 @@ export function registerAdminRoutes(app, { db, config, scheduler, relay }) {
 
     admin.get('/api/admin/station', async (_req, reply) => {
       reply.header('Cache-Control', 'no-store');
-      const station = getStationSettings(db, config);
-      return {
-        station,
-        timezone: config.stationTimeZone,
-        style: station.style,
-        theme: resolveStationTheme(station.style),
-        themes: listStationThemes()
-      };
+      return { ...stationResponse(db, config), timezone: config.stationTimeZone };
     });
 
     admin.patch('/api/admin/station', async (req, reply) => {
@@ -270,13 +275,7 @@ export function registerAdminRoutes(app, { db, config, scheduler, relay }) {
       const result = validateStationInput(req.body || {}, current);
       if (result.error) return reply.code(400).send({ error: result.error });
       setStationSettings(db, result.values);
-      const station = getStationSettings(db, config);
-      return {
-        station,
-        style: station.style,
-        theme: resolveStationTheme(station.style),
-        themes: listStationThemes()
-      };
+      return { ...stationResponse(db, config), timezone: config.stationTimeZone };
     });
 
     admin.patch('/api/admin/station/style', async (req, reply) => {
@@ -284,13 +283,40 @@ export function registerAdminRoutes(app, { db, config, scheduler, relay }) {
       const result = validateStationStyle(req.body || {}, current.style);
       if (result.error) return reply.code(400).send({ error: result.error });
       setStationSettings(db, { style: result.style });
-      const station = getStationSettings(db, config);
-      return {
-        station,
-        style: station.style,
-        theme: resolveStationTheme(station.style),
-        themes: listStationThemes()
-      };
+      return stationResponse(db, config);
+    });
+
+    admin.post('/api/admin/station/:asset', async (req, reply) => {
+      const asset = String(req.params.asset || '');
+      if (!['logo', 'background'].includes(asset)) return reply.code(404).send({ error: 'Unknown branding asset' });
+      if (!req.isMultipart?.()) return reply.code(415).send({ error: 'Expected image upload' });
+      try {
+        const file = await req.file({
+          limits: {
+            fileSize: asset === 'logo' ? 2 * 1024 * 1024 : 8 * 1024 * 1024,
+            files: 1
+          }
+        });
+        if (!file) return reply.code(400).send({ error: 'Choose an image to upload' });
+        const bytes = await file.toBuffer();
+        if (file.file?.truncated) {
+          return reply.code(413).send({ error: asset === 'logo' ? 'Logo must be 2 MB or smaller' : 'Background image must be 8 MB or smaller' });
+        }
+        await saveBrandingAsset(db, config, asset, bytes);
+        return stationResponse(db, config);
+      } catch (err) {
+        const message = errorMessage(err) || err.message || 'Could not upload image';
+        const code = err?.statusCode && err.statusCode < 500 ? err.statusCode : /smaller|Images must/i.test(message) ? 400 : 500;
+        if (code >= 500) app.log.error({ err }, '[admin] branding upload failed');
+        return reply.code(code === 413 ? 413 : code).send({ error: message });
+      }
+    });
+
+    admin.delete('/api/admin/station/:asset', async (req, reply) => {
+      const asset = String(req.params.asset || '');
+      if (!['logo', 'background'].includes(asset)) return reply.code(404).send({ error: 'Unknown branding asset' });
+      await removeBrandingAsset(db, config, asset);
+      return stationResponse(db, config);
     });
 
     admin.get('/api/admin/tracks', async (_req, reply) => {
@@ -383,10 +409,16 @@ export function registerAdminRoutes(app, { db, config, scheduler, relay }) {
         const fileStat = await stat(tempPath);
         const filename = `${randomUUID()}${ext}`;
         const targetPath = join(config.uploadDir, filename);
+        let cover = null;
 
         await rename(tempPath, targetPath);
         tempPath = null;
         committed = true;
+        try {
+          cover = await writeCoverFile(config, metadata);
+        } catch (err) {
+          app.log.warn({ err }, '[admin] cover extraction failed; continuing without artwork');
+        }
         const now = Date.now();
         let info;
         try {
@@ -394,8 +426,9 @@ export function registerAdminRoutes(app, { db, config, scheduler, relay }) {
             INSERT INTO tracks
               (filename, original_name, title, artist, album, genre, duration_seconds, format,
                bitrate, size_bytes, active, rotation_weight, energy, tier, content_hash,
-               source_type, musicbrainz_track_id, musicbrainz_release_id, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, 'upload', ?, ?, ?, ?)
+               source_type, musicbrainz_track_id, musicbrainz_release_id, cover_filename, cover_mime,
+               created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, 'upload', ?, ?, ?, ?, ?, ?)
           `).run(
             filename,
             originalName || null,
@@ -413,11 +446,14 @@ export function registerAdminRoutes(app, { db, config, scheduler, relay }) {
             contentHash,
             common.musicbrainz_recordingid ? String(common.musicbrainz_recordingid).slice(0, 100) : null,
             common.musicbrainz_albumid ? String(common.musicbrainz_albumid).slice(0, 100) : null,
+            cover?.filename || null,
+            cover?.mime || null,
             now,
             now
           );
         } catch (err) {
           safeUnlinkSync(targetPath);
+          if (cover?.filename) await unlink(join(config.coversDir, cover.filename)).catch(() => {});
           throw err;
         }
         const row = db.prepare('SELECT * FROM tracks WHERE id = ?').get(Number(info.lastInsertRowid));

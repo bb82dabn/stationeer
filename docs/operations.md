@@ -49,6 +49,17 @@ The admin itself has an independent **Admin theme** picker in the header: Consol
 
 Custom station themes derive panel, border, and muted colors from the chosen background/text pair and automatically pick a readable accent text color and light/dark browser color scheme. The public stream URL and playback behavior do not change with themes.
 
+### Logo, photo backgrounds, and album art
+
+The Station look panel also manages branding assets:
+
+- **Station logo:** PNG, JPG, WebP, or GIF up to 2 MB, shown in the listener header and UI preview. Served only through `/branding/logo`; old files are replaced and removed.
+- **Background photo:** PNG, JPG, WebP, or GIF up to 8 MB, stored under `data/branding/` and served through `/branding/background`.
+- **Background style:** Theme colors (default), My photo (custom photo with a readability overlay and translucent player card), or Now-playing album art (uses the current track's extracted cover art, falling back to theme colors when none exists).
+- **Album art extraction:** Uploaded audio and approved Inbox imports save embedded cover art under `data/covers/` and expose it via `/covers/<filename>`. Now-playing API responses include `coverUrl`. Files are validated by magic bytes, not file extension.
+
+Branding files and cover art are stored under the `data/` tree and must be included in any filesystem backup alongside the database and uploads. Only PNG, JPG, WebP, and GIF raster images are accepted; SVG and other active content are rejected. Upload endpoints require admin authentication and CSRF.
+
 ## On Air control and live-source drop
 
 The admin **On Air** tab is the broadcast control center. It shows the delayed public now-playing item, public stream readiness, current delayed relay listeners, live-input state, scheduler state, configured stream delay, the next items from the protected queue, and recent Liquidsoap playback reports.

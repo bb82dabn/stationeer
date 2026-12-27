@@ -642,6 +642,37 @@
           <div class="station-style-grid">
             <div>
               <div id="theme-grid" class="theme-grid" role="group" aria-label="Station themes"></div>
+              <div class="asset-panel">
+                <h3>Logo and background</h3>
+                <div class="asset-row">
+                  <div>
+                    <strong>Station logo</strong>
+                    <p class="muted small">Shown at the top of your listener page. PNG, JPG, WebP, or GIF up to 2 MB.</p>
+                  </div>
+                  <div class="row">
+                    <input id="logo-file" type="file" class="hidden" accept="image/png,image/jpeg,image/webp,image/gif">
+                    <button type="button" class="btn-quiet btn-small" id="upload-logo-button">Upload logo</button>
+                    <button type="button" class="btn-small btn-danger hidden" id="remove-logo-button">Remove</button>
+                  </div>
+                </div>
+                <div class="asset-row">
+                  <div>
+                    <label>Background style
+                      <select id="style-background-mode">
+                        <option value="color">Theme colors</option>
+                        <option value="photo">My photo</option>
+                        <option value="album-art">Now-playing album art</option>
+                      </select>
+                    </label>
+                    <p class="muted small">A photo or album art sits behind your station with a readable overlay. Photo up to 8 MB.</p>
+                  </div>
+                  <div class="row">
+                    <input id="background-file" type="file" class="hidden" accept="image/png,image/jpeg,image/webp,image/gif">
+                    <button type="button" class="btn-quiet btn-small" id="upload-background-button">Upload photo</button>
+                    <button type="button" class="btn-small btn-danger hidden" id="remove-background-button">Remove</button>
+                  </div>
+                </div>
+              </div>
               <details class="advanced-box">
                 <summary>Make your own colors</summary>
                 <div class="form-grid">
@@ -675,6 +706,10 @@
             <div>
               <div class="theme-preview" id="style-preview" aria-label="Theme preview">
                 <div class="tp-card">
+                  <div class="tp-brand">
+                    <span class="tp-mark" id="style-preview-mark">N</span>
+                    <img class="tp-logo" id="style-preview-logo" alt="" hidden>
+                  </div>
                   <div class="tp-eyebrow">Live preview</div>
                   <div class="tp-title" id="style-preview-name">Your station</div>
                   <div class="tp-muted" id="style-preview-description">Your station description</div>

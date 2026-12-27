@@ -12,6 +12,9 @@
   const stationDescription = document.getElementById('station-description');
   const streamMode = document.getElementById('stream-mode');
   const footerStation = document.getElementById('footer-station');
+  const brandLogo = document.getElementById('brand-logo');
+  const brandMark = document.getElementById('brand-mark');
+  const brandName = document.getElementById('brand-name');
 
   const state = {
     station: null,
@@ -150,9 +153,40 @@
     if (theme?.scheme) root.style.colorScheme = theme.scheme;
   }
 
+  function applyBranding() {
+    const station = state.station;
+    if (!station) return;
+    const branding = station.branding || {};
+    const name = station.name || 'Stationeer';
+    brandName.textContent = name;
+    if (branding.logoUrl) {
+      brandLogo.src = branding.logoUrl;
+      brandLogo.alt = `${name} logo`;
+      brandLogo.hidden = false;
+      brandMark.hidden = true;
+    } else {
+      brandLogo.hidden = true;
+      brandLogo.removeAttribute('src');
+      brandMark.hidden = false;
+      brandMark.textContent = name.trim().charAt(0).toUpperCase() || 'S';
+    }
+
+    let photoUrl = null;
+    if (branding.backgroundMode === 'photo') photoUrl = branding.backgroundUrl || null;
+    if (branding.backgroundMode === 'album-art') photoUrl = state.nowPlaying?.coverUrl || null;
+    if (photoUrl) {
+      document.body.classList.add('has-photo-bg');
+      document.body.style.setProperty('--page-photo', `url("${String(photoUrl).replace(/"/g, '%22')}")`);
+    } else {
+      document.body.classList.remove('has-photo-bg');
+      document.body.style.removeProperty('--page-photo');
+    }
+  }
+
   function renderStation(station) {
     state.station = station;
     applyStationTheme(station.theme);
+    applyBranding();
     stationName.textContent = station.name || 'Stationeer';
     stationDescription.textContent = station.description || 'Independent internet radio';
     footerStation.textContent = station.name ? `${station.name} · Self-hosted radio` : 'Self-hosted internet radio';
@@ -169,6 +203,7 @@
 
   function renderNowPlaying(now) {
     state.nowPlaying = now;
+    applyBranding();
     if (now.live) {
       livePill.textContent = 'Live now';
       livePill.classList.add('is-live');
