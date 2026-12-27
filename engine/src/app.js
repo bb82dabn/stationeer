@@ -13,7 +13,11 @@ import { registerAuthRoutes } from './routes/auth.js';
 import { registerPublicRoutes } from './routes/public.js';
 import { registerInternalRoutes } from './routes/internal.js';
 import { registerAdminRoutes } from './routes/admin.js';
+import { registerAcquisitionRoutes } from './routes/acquisition.js';
+import { registerAiDjRoutes } from './routes/ai_dj.js';
 import { createScheduler } from './scheduler/index.js';
+import { createImporter } from './integrations/importer.js';
+import { createAiDj } from './ai_dj.js';
 import { createStableRelay } from './stream/relay.js';
 import { evaluateReadiness } from './readiness.js';
 
@@ -22,6 +26,7 @@ export async function buildApp(config = loadConfig(), options = {}) {
   mkdirSync(config.dataDir, { recursive: true });
   mkdirSync(config.uploadDir, { recursive: true });
   mkdirSync(config.backupDir, { recursive: true });
+  mkdirSync(config.importDir, { recursive: true });
 
   const logger = options.logger !== undefined ? options.logger : { level: config.env === 'test' ? 'silent' : 'info' };
   const app = Fastify({
@@ -33,6 +38,8 @@ export async function buildApp(config = loadConfig(), options = {}) {
   const db = initializeDatabase(config.dbPath);
   const scheduler = createScheduler({ db, config, logger: app.log });
   const relay = createStableRelay({ config, logger: app.log });
+  const importer = createImporter({ db, config, scheduler, logger: app.log });
+  const aiDj = createAiDj({ db, config, logger: app.log });
 
   await app.register(helmet, {
     hsts: config.cookieSecure ? { maxAge: 15552000, includeSubDomains: true } : false,
@@ -76,16 +83,18 @@ export async function buildApp(config = loadConfig(), options = {}) {
 
   attachSession(app, { db });
 
-  app.decorate('stationeer', { config, db, scheduler, relay });
+  app.decorate('stationeer', { config, db, scheduler, relay, importer, aiDj });
 
   app.get('/admin', async (_req, reply) => reply.redirect('/admin.html', 302));
 
-  const context = { config, db, scheduler, relay };
+  const context = { config, db, scheduler, relay, importer, aiDj };
   registerSetupRoutes(app, context);
   registerAuthRoutes(app, context);
   registerPublicRoutes(app, context);
   registerInternalRoutes(app, context);
   registerAdminRoutes(app, context);
+  registerAcquisitionRoutes(app, context);
+  registerAiDjRoutes(app, context);
 
   app.get('/healthz', {
     config: { rateLimit: { max: 120, timeWindow: '1 minute' } }
@@ -152,6 +161,8 @@ export async function buildApp(config = loadConfig(), options = {}) {
   app.addHook('onClose', async () => {
     scheduler.stop();
     relay.stop();
+    importer.stop();
+    aiDj.stop();
     try { db.close(); } catch {}
   });
 

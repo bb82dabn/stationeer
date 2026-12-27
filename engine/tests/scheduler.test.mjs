@@ -216,6 +216,54 @@ test('clock slot sequencing continues across protected queue rebuilds', (t) => {
   assert.equal(replacement.slot_label, 'Slot C');
 });
 
+test('voice clock slots use ready AI segments and fall back to music without dead air', (t) => {
+  const { config, db, scheduler } = createSchedulerFixture(t);
+  const clock = insertClock(db, {
+    name: 'Voice Clock',
+    slots: [
+      { type: 'voice', voiceKind: 'station_id', label: 'Station ID' },
+      { type: 'music', label: 'Music' }
+    ]
+  });
+  insertAlwaysOnBlock(db, { clock_id: clock.id });
+  const music = insertTrack(db, config.uploadDir, { title: 'Music Track', artist: 'Artist', duration: 60 });
+  const voice = insertTrack(db, config.uploadDir, { title: 'AI DJ: Station ID', artist: 'Station DJ', duration: 5 });
+  db.prepare("UPDATE tracks SET source_type = 'ai_voice' WHERE id = ?").run(voice.id);
+  db.prepare(`
+    INSERT INTO voice_segments (kind, label, script, status, track_id, created_at, updated_at)
+    VALUES ('station_id', 'Station ID', 'This is a test station ID.', 'ready', ?, ?, ?)
+  `).run(voice.id, NOW, NOW);
+
+  scheduler.rebuildQueue(NOW);
+  const rows = db.prepare('SELECT * FROM schedule_runs ORDER BY scheduled_start ASC, id ASC LIMIT 3').all();
+  assert.equal(rows[0].slot_type, 'voice');
+  assert.equal(rows[0].slot_label, 'Station ID');
+  assert.equal(rows[0].slot_fallback, 0);
+  assert.equal(rows[0].track_id, voice.id);
+  assert.equal(rows[0].scheduled_start, NOW);
+  assert.equal(rows[0].scheduled_end, NOW + 5000);
+
+  assert.equal(rows[1].slot_type, 'music');
+  assert.equal(rows[1].track_id, music.id);
+  assert.equal(rows[1].slot_label, 'Music');
+  assert.equal(rows[1].scheduled_start, NOW + 5000);
+  assert.equal(rows[1].scheduled_end, NOW + 65_000);
+
+  assert.equal(rows[2].slot_label, 'Station ID');
+  assert.equal(rows[2].slot_fallback, 1);
+  assert.equal(rows[2].track_id, music.id);
+  assert.equal(rows[2].scheduled_start, NOW + 65_000);
+
+  const next = scheduler.nextTrack(NOW);
+  assert.ok(next);
+  assert.equal(next.scheduleRunId, rows[0].id);
+  assert.match(next.body, /source="ai-dj"/);
+  assert.match(next.body, /kind="voice"/);
+  assert.match(next.body, /title="AI DJ: Station ID"/);
+  scheduler.handleTrackChange({ schedule_run_id: rows[0].id, title: 'AI DJ: Station ID', artist: 'Station DJ' }, NOW + 1000);
+  assert.equal(db.prepare('SELECT played_at FROM voice_segments WHERE track_id = ?').get(voice.id).played_at, NOW + 1000);
+});
+
 test('annotation escaping and overnight block windows follow station-local time', () => {
   const track = { title: 'A "quoted" \\ title\nline', artist: 'Artist', filename: 'abc.mp3' };
   const annotation = buildAnnotation(track, 42, '/uploads/abc.mp3');

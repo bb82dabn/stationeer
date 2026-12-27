@@ -56,15 +56,16 @@ export function escapeAnnotation(value) {
 }
 
 export function buildAnnotation(track, scheduleRunId, liquidsoapPath) {
+  const isVoice = track.source_type === 'ai_voice';
   const fields = {
     title: track.title || 'Unknown Track',
     artist: track.artist || 'Unknown Artist',
-    source: 'scheduler',
+    source: isVoice ? 'ai-dj' : 'scheduler',
     filename: track.filename,
     initial_uri: liquidsoapPath,
     schedule_run_id: String(scheduleRunId),
     ai_segment_id: '',
-    kind: 'music'
+    kind: isVoice ? 'voice' : 'music'
   };
   const encoded = Object.entries(fields)
     .map(([key, value]) => `${key}="${escapeAnnotation(value)}"`)
@@ -116,13 +117,33 @@ export function createScheduler({ db, config, logger = null, rng = Math.random, 
   let lastError = null;
 
   const getBlocks = db.prepare('SELECT * FROM rotation_blocks WHERE enabled = 1 ORDER BY priority DESC, id DESC');
-  const getTracks = db.prepare('SELECT * FROM tracks WHERE active = 1 ORDER BY id ASC');
+  const getTracks = db.prepare("SELECT * FROM tracks WHERE active = 1 AND source_type != 'ai_voice' ORDER BY id ASC");
   const insertSchedule = db.prepare(`
     INSERT INTO schedule_runs
       (channel_id, block_id, track_id, slot_type, scheduled_start, scheduled_end,
        clock_id, clock_slot_id, clock_slot_index, slot_label, slot_fallback, created_at)
-    VALUES (?, ?, ?, 'music', ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
+
+  function pickVoiceTrack(kind) {
+    return db.prepare(`
+      SELECT vs.id AS voice_segment_id, t.*
+        FROM voice_segments vs
+        JOIN tracks t ON t.id = vs.track_id
+       WHERE vs.status = 'ready'
+         AND vs.kind = ?
+         AND vs.played_at IS NULL
+         AND t.active = 1
+         AND NOT EXISTS (
+           SELECT 1 FROM schedule_runs sr
+            WHERE sr.track_id = t.id
+              AND sr.played_at IS NULL
+              AND sr.skipped_at IS NULL
+         )
+       ORDER BY vs.created_at ASC, vs.id ASC
+       LIMIT 1
+    `).get(kind) || null;
+  }
 
   function parseClockSlots(clockId) {
     const rows = db.prepare('SELECT * FROM clock_slots WHERE clock_id = ? ORDER BY position ASC, id ASC').all(clockId);
@@ -136,6 +157,7 @@ export function createScheduler({ db, config, logger = null, rng = Math.random, 
         clockId: row.clock_id,
         position: row.position,
         type: row.slot_type,
+        voiceKind: params.kind || 'generic',
         label: row.label,
         genres: (Array.isArray(params.genres) ? params.genres : []).map((genre) => String(genre).trim().toLowerCase()).filter(Boolean),
         tiers: (Array.isArray(params.tiers) ? params.tiers : []).map((tier) => String(tier).trim().toLowerCase()).filter(Boolean),
@@ -366,8 +388,23 @@ export function createScheduler({ db, config, logger = null, rng = Math.random, 
         slot = block.slots[slotIndex] || null;
       }
 
-      const picked = pickTrack(block, pool, cursor, history, lastTrackId, slot);
-      const track = picked.track;
+      let track = null;
+      let fallback = false;
+      let slotType = 'music';
+      if (slot?.type === 'voice') {
+        track = pickVoiceTrack(slot.voiceKind || 'generic');
+        if (track) {
+          slotType = 'voice';
+        } else {
+          fallback = true;
+        }
+      }
+      if (!track) {
+        const picked = pickTrack(block, pool, cursor, history, lastTrackId, slot?.type === 'voice' ? null : slot);
+        track = picked.track;
+        if (picked.fallback) fallback = true;
+        if (slot?.type === 'voice' && track) fallback = true;
+      }
       if (!track) {
         resetSequence();
         cursor += 300_000;
@@ -379,13 +416,14 @@ export function createScheduler({ db, config, logger = null, rng = Math.random, 
         channelId,
         block.id,
         track.id,
+        slotType,
         cursor,
         end,
         block.clock_id ?? null,
         slot?.id ?? null,
         slotIndex,
         slot?.label ?? null,
-        picked.fallback ? 1 : 0,
+        fallback ? 1 : 0,
         createdAt
       );
       generated += 1;
@@ -464,7 +502,7 @@ export function createScheduler({ db, config, logger = null, rng = Math.random, 
 
       const select = db.prepare(`
         SELECT sr.id, sr.track_id, sr.block_id, sr.scheduled_start, sr.scheduled_end,
-               t.filename, t.title, t.artist, t.active
+               t.filename, t.title, t.artist, t.active, t.source_type
           FROM schedule_runs sr
           JOIN tracks t ON t.id = sr.track_id
          WHERE sr.channel_id = ?
@@ -548,6 +586,8 @@ export function createScheduler({ db, config, logger = null, rng = Math.random, 
            SET last_played_at = ?, play_count = play_count + 1, updated_at = ?
          WHERE id = ?
       `).run(at, at, row.track_id);
+      db.prepare('UPDATE voice_segments SET played_at = COALESCE(played_at, ?) WHERE track_id = ?')
+        .run(at, row.track_id);
       return { ok: true, play_log_id: Number(info.lastInsertRowid), schedule_run_id: scheduleRunId };
     })();
   }

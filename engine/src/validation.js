@@ -258,7 +258,20 @@ export function validateClockInput(body = {}, existing = null) {
     if (labelResult.error) return { error: `Slot ${index + 1} label: ${labelResult.error}` };
 
     const slotType = String(input.slot_type ?? input.type ?? 'music').toLowerCase();
-    if (slotType !== 'music') return { error: `Slot ${index + 1} type must be "music" in this release` };
+    if (slotType === 'voice') {
+      const voiceKind = String(input.voiceKind ?? input.voice_kind ?? input.kind ?? 'generic').toLowerCase();
+      if (!['station_id', 'time_check', 'generic'].includes(voiceKind)) {
+        return { error: `Slot ${index + 1} has unknown voice kind` };
+      }
+      slots.push({
+        position: index,
+        slot_type: 'voice',
+        label: labelResult.value,
+        params: { kind: voiceKind }
+      });
+      continue;
+    }
+    if (slotType !== 'music') return { error: `Slot ${index + 1} type must be "music" or "voice"` };
 
     const rawGenres = listFrom(input.genres);
     if (rawGenres.length > 50 || rawGenres.some((genre) => genre.length > 100)) {
@@ -320,6 +333,7 @@ export function serializeClockSlot(row) {
     clockId: row.clock_id,
     position: row.position,
     type: row.slot_type,
+    voiceKind: params.kind || null,
     label: row.label,
     genres: Array.isArray(params.genres) ? params.genres : [],
     tiers: Array.isArray(params.tiers) ? params.tiers : [],

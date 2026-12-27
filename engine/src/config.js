@@ -43,6 +43,7 @@ export function loadConfig(env = process.env, overrides = {}) {
     liquidsoapControlTimeoutMs: Math.round(numberInRange(env.LIQUIDSOAP_CONTROL_TIMEOUT_MS, 2000, 100, 30000)),
     internalToken: env.INTERNAL_TOKEN || '',
     setupToken: env.SETUP_TOKEN || '',
+    settingsEncryptionKey: env.SETTINGS_ENCRYPTION_KEY || '',
     livePassword: env.LIVE_PASSWORD || '',
     publicSiteUrl: String(env.PUBLIC_SITE_URL || 'http://localhost:3738').replace(/\/+$/, ''),
     station: {
@@ -70,6 +71,19 @@ export function loadConfig(env = process.env, overrides = {}) {
     },
     backup: {
       retentionCount: Math.round(numberInRange(env.BACKUP_RETENTION_COUNT, 14, 1, 365))
+    },
+    importDir: absolute(env.IMPORT_DIR || join(dataDir, 'import')),
+    importer: {
+      pollMs: Math.round(numberInRange(env.IMPORTER_POLL_MS, 30000, 1000, 3600000)),
+      stabilityMs: Math.round(numberInRange(env.IMPORTER_STABILITY_MS, 5000, 0, 600000)),
+      startScanner: bool(env.IMPORTER_AUTOSTART, true),
+      maxDepth: 8
+    },
+    aiDj: {
+      renderIntervalMs: Math.round(numberInRange(env.AI_RENDER_INTERVAL_MS, 60000, 1000, 3600000)),
+      renderInitialDelayMs: Math.round(numberInRange(env.AI_RENDER_INITIAL_DELAY_MS, 15000, 0, 600000)),
+      startWorker: bool(env.AI_AUTORENDER_START, true),
+      timeoutMs: Math.round(numberInRange(env.AI_REQUEST_TIMEOUT_MS, 30000, 1000, 300000))
     }
   };
 
@@ -79,6 +93,8 @@ export function loadConfig(env = process.env, overrides = {}) {
     scheduler: { ...base.scheduler, ...(overrides.scheduler || {}) },
     stableRelay: { ...base.stableRelay, ...(overrides.stableRelay || {}) },
     backup: { ...base.backup, ...(overrides.backup || {}) },
+    importer: { ...base.importer, ...(overrides.importer || {}) },
+    aiDj: { ...base.aiDj, ...(overrides.aiDj || {}) },
     station: { ...base.station, ...(overrides.station || {}) }
   };
 
@@ -92,6 +108,9 @@ export function validateRuntimeConfig(config) {
   }
   if (!config.setupToken || config.setupToken.length < 16) {
     errors.push('SETUP_TOKEN must be set to at least 16 characters');
+  }
+  if (!/^[a-f0-9]{64}$/i.test(String(config.settingsEncryptionKey || ''))) {
+    errors.push('SETTINGS_ENCRYPTION_KEY must be 64 hex characters');
   }
   try {
     const url = new URL(config.icecastUrl);

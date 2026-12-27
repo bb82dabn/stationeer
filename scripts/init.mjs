@@ -14,6 +14,7 @@ const ICECAST_PATH = join(PRIVATE_DIR, 'icecast.xml');
 const SECRETS = [
   { key: 'INTERNAL_TOKEN', bytes: 32, minLength: 24 },
   { key: 'SETUP_TOKEN', bytes: 24, minLength: 16 },
+  { key: 'SETTINGS_ENCRYPTION_KEY', bytes: 32, minLength: 64 },
   { key: 'ICECAST_SOURCE_PASSWORD', bytes: 24, minLength: 16 },
   { key: 'ICECAST_RELAY_PASSWORD', bytes: 24, minLength: 16 },
   { key: 'ICECAST_ADMIN_PASSWORD', bytes: 24, minLength: 16 },
@@ -113,6 +114,7 @@ chmodSync(ENV_PATH, 0o600);
 
 mkdirSync(join(DATA_DIR, 'uploads'), { recursive: true, mode: 0o750 });
 mkdirSync(join(DATA_DIR, 'backups'), { recursive: true, mode: 0o750 });
+mkdirSync(join(DATA_DIR, 'import', 'lidarr'), { recursive: true, mode: 0o750 });
 mkdirSync(PRIVATE_DIR, { recursive: true, mode: 0o700 });
 chmodSync(PRIVATE_DIR, 0o700);
 

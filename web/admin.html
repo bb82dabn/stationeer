@@ -86,9 +86,11 @@
       <nav class="tabs" aria-label="Admin sections">
         <button class="tab is-active" type="button" data-tab="onair">On Air</button>
         <button class="tab" type="button" data-tab="library">Library</button>
+        <button class="tab" type="button" data-tab="inbox">Inbox</button>
         <button class="tab" type="button" data-tab="clocks">Clocks</button>
         <button class="tab" type="button" data-tab="rotation">Rotation</button>
         <button class="tab" type="button" data-tab="queue">Queue &amp; history</button>
+        <button class="tab" type="button" data-tab="aidj">AI DJ</button>
         <button class="tab" type="button" data-tab="station">Station</button>
       </nav>
 
@@ -217,6 +219,72 @@
                 <tr><th>Title</th><th>Artist</th><th>Genre</th><th>Length</th><th>Weight</th><th>Status</th><th>Plays</th><th>Actions</th></tr>
               </thead>
               <tbody id="tracks-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-inbox" class="tab-panel hidden">
+        <div class="grid-2">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Lidarr connection</h2>
+                <p class="muted small">Connect to your existing Lidarr API. Stationeer never asks for indexer or download-client credentials and never manages downloads.</p>
+              </div>
+            </div>
+            <form id="lidarr-form" class="stack">
+              <label>Lidarr URL
+                <input id="lidarr-url" type="url" placeholder="http://lidarr:8686">
+              </label>
+              <label>API key
+                <input id="lidarr-api-key" type="password" autocomplete="off" placeholder="Leave blank to keep the saved key">
+              </label>
+              <div class="row">
+                <label class="checkbox-line"><input id="lidarr-enabled" type="checkbox"> Enabled</label>
+                <label class="checkbox-line"><input id="lidarr-clear-key" type="checkbox"> Clear saved API key</label>
+              </div>
+              <div class="row">
+                <button class="btn-primary" type="submit">Save Lidarr connection</button>
+                <button class="btn-quiet" type="button" id="lidarr-test-button">Test connection</button>
+              </div>
+              <div class="notice" id="lidarr-test-status">API keys are encrypted and never returned by the API.</div>
+            </form>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Watch folder</h2>
+                <p class="muted small">Audio files dropped into the watch folder are discovered into the Inbox. A <span class="mono">lidarr/</span> subfolder is tagged as Lidarr provenance. Source files are never modified or deleted.</p>
+              </div>
+            </div>
+            <form id="import-settings-form" class="stack">
+              <div class="notice">Watch folder: <span class="mono" id="import-watch-dir">/data/import</span></div>
+              <label class="checkbox-line"><input id="import-auto-approve" type="checkbox"> Automatically approve new audio files</label>
+              <p class="muted small">Manual review is recommended. When auto-approve is enabled, valid files are copied into the library and scheduled immediately.</p>
+              <div class="row">
+                <button class="btn-primary" type="submit">Save import settings</button>
+                <button class="btn-quiet" type="button" id="import-scan-button">Scan now</button>
+              </div>
+              <div class="notice" id="import-last-scan">No scan has run yet.</div>
+            </form>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Acquisition inbox</h2>
+              <p class="muted small">Approve pending files to copy them into the Stationeer library. Duplicates are detected by content hash. Rejecting leaves the source file untouched.</p>
+            </div>
+            <button class="btn-quiet btn-small" type="button" id="imports-refresh">Refresh</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Track</th><th>Source</th><th>Details</th><th>Status</th><th>Actions</th></tr>
+              </thead>
+              <tbody id="imports-body"></tbody>
             </table>
           </div>
         </div>
@@ -383,6 +451,118 @@
         </div>
       </section>
 
+      <section id="tab-aidj" class="tab-panel hidden">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Station Voice / AI DJ</h2>
+              <p class="muted small">Generate short voice breaks with local or cloud TTS. Template mode needs no LLM. AI scripting uses an OpenAI-compatible chat endpoint and falls back to templates if it fails. API keys are encrypted and never returned.</p>
+            </div>
+            <span class="badge" id="ai-status-badge">Disabled</span>
+          </div>
+          <form id="ai-form" class="stack">
+            <div class="form-grid">
+              <label class="checkbox-line"><input id="ai-enabled" type="checkbox"> Enable AI DJ</label>
+              <label>Persona name
+                <input id="ai-persona" type="text" maxlength="80" required>
+              </label>
+              <label>Script mode
+                <select id="ai-script-mode">
+                  <option value="template">Templates (no LLM)</option>
+                  <option value="openai">OpenAI-compatible LLM</option>
+                </select>
+              </label>
+              <label>LLM endpoint URL
+                <input id="ai-llm-url" type="url" placeholder="http://ollama:11434/v1/chat/completions">
+              </label>
+              <label>LLM model
+                <input id="ai-llm-model" type="text" maxlength="120" placeholder="llama3.1">
+              </label>
+              <label>LLM API key
+                <input id="ai-llm-key" type="password" autocomplete="off" placeholder="Leave blank to keep saved key">
+              </label>
+              <label>TTS provider
+                <select id="ai-tts-provider">
+                  <option value="openai">OpenAI-compatible /v1/audio/speech</option>
+                  <option value="selfhosted">Stationeer self-hosted /synthesize</option>
+                </select>
+              </label>
+              <label>TTS endpoint URL
+                <input id="ai-tts-url" type="url" placeholder="http://kokoro:8880/v1/audio/speech">
+              </label>
+              <label>TTS model
+                <input id="ai-tts-model" type="text" maxlength="120" placeholder="kokoro">
+              </label>
+              <label>Voice
+                <input id="ai-tts-voice" type="text" maxlength="120" placeholder="af_heart">
+              </label>
+              <label>TTS API key
+                <input id="ai-tts-key" type="password" autocomplete="off" placeholder="Optional; leave blank to keep saved key">
+              </label>
+              <label>Max words per break
+                <input id="ai-max-words" type="number" min="5" max="120" step="1" value="30">
+              </label>
+              <label>Inventory per kind
+                <input id="ai-inventory" type="number" min="0" max="5" step="1" value="1">
+              </label>
+              <label class="checkbox-line"><input id="ai-auto-render" type="checkbox"> Auto-render ready inventory</label>
+              <label class="checkbox-line"><input id="ai-clear-llm" type="checkbox"> Clear saved LLM key</label>
+              <label class="checkbox-line"><input id="ai-clear-tts" type="checkbox"> Clear saved TTS key</label>
+            </div>
+            <div class="row">
+              <button class="btn-primary" type="submit">Save AI DJ settings</button>
+              <span class="muted small" id="ai-inventory-summary"></span>
+            </div>
+          </form>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Render a voice break</h2>
+              <p class="muted small">Add a <strong>Voice</strong> slot to a clock to use ready segments. If a voice segment is unavailable, the scheduler falls back to music and marks the queue row.</p>
+            </div>
+            <button class="btn-quiet btn-small" type="button" id="ai-rebuild-queue">Rebuild queue</button>
+          </div>
+          <form id="ai-render-form" class="stack">
+            <div class="form-grid">
+              <label>Voice segment kind
+                <select id="ai-render-kind">
+                  <option value="station_id">Station ID</option>
+                  <option value="time_check">Time check</option>
+                  <option value="generic">Generic voice break</option>
+                </select>
+              </label>
+              <label class="span-2">Custom script (optional)
+                <input id="ai-render-script" type="text" maxlength="800" placeholder="Leave blank to generate from the selected persona and template">
+              </label>
+            </div>
+            <div class="row">
+              <button class="btn-primary" type="submit" id="ai-render-button">Render voice segment</button>
+              <span class="muted small" id="ai-render-status"></span>
+            </div>
+          </form>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Voice segments</h2>
+              <p class="muted small">Ready segments are used by voice slots in clock order. Failed renders are retained for diagnosis.</p>
+            </div>
+            <button class="btn-quiet btn-small" type="button" id="ai-segments-refresh">Refresh</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Kind</th><th>Script</th><th>Duration</th><th>Status</th><th>Scheduled</th><th>Created</th><th>Actions</th></tr>
+              </thead>
+              <tbody id="ai-segments-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
       <section id="tab-station" class="tab-panel hidden">
         <div class="panel">
           <h2>Station identity</h2>
@@ -432,19 +612,32 @@
         <label>Slot label
           <input class="slot-label" type="text" required maxlength="80" placeholder="Power track">
         </label>
-        <label>Genres
+        <label>Slot type
+          <select class="slot-type">
+            <option value="music">Music</option>
+            <option value="voice">AI DJ voice</option>
+          </select>
+        </label>
+        <label class="voice-only hidden">Voice kind
+          <select class="slot-voice-kind">
+            <option value="station_id">Station ID</option>
+            <option value="time_check">Time check</option>
+            <option value="generic">Generic voice break</option>
+          </select>
+        </label>
+        <label class="music-only">Genres
           <input class="slot-genres" type="text" maxlength="500" placeholder="Blank = all genres">
         </label>
-        <label>Tiers
+        <label class="music-only">Tiers
           <input class="slot-tiers" type="text" maxlength="300" placeholder="Power, Heavy, Medium">
         </label>
-        <label>Minimum energy
+        <label class="music-only">Minimum energy
           <input class="slot-min-energy" type="number" min="1" max="100" step="1" placeholder="Any">
         </label>
-        <label>Maximum energy
+        <label class="music-only">Maximum energy
           <input class="slot-max-energy" type="number" min="1" max="100" step="1" placeholder="Any">
         </label>
-        <label>Slot weight
+        <label class="music-only">Slot weight
           <input class="slot-weight" type="number" min="0.01" max="100" step="0.01" value="1">
         </label>
       </div>

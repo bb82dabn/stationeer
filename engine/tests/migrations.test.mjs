@@ -33,7 +33,8 @@ test('clocks migration upgrades a version-1 station and seeds a default clock', 
   const versions = db.prepare('SELECT version, name FROM schema_migrations ORDER BY version').all();
   assert.deepEqual(versions, [
     { version: 1, name: 'core' },
-    { version: 2, name: 'clocks' }
+    { version: 2, name: 'clocks' },
+    { version: 3, name: 'integrations_and_ai_dj' }
   ]);
 
   const clock = db.prepare('SELECT * FROM clocks ORDER BY id LIMIT 1').get();

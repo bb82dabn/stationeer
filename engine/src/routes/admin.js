@@ -16,6 +16,7 @@ import {
 } from '../validation.js';
 import { errorMessage, positiveId, requireAdmin } from './helpers.js';
 import { dropLiveSource } from '../liquidsoap.js';
+import { sha256File } from '../files.js';
 
 const ALLOWED_EXTENSIONS = new Set(['.mp3', '.flac', '.m4a', '.aac', '.ogg', '.oga', '.opus', '.wav']);
 
@@ -141,8 +142,8 @@ export function registerAdminRoutes(app, { db, config, scheduler, relay }) {
         setupComplete: isSetupComplete(db),
         station: getStationSettings(db, config),
         counts: {
-          tracks: db.prepare('SELECT COUNT(*) AS n FROM tracks').get().n,
-          activeTracks: db.prepare('SELECT COUNT(*) AS n FROM tracks WHERE active = 1').get().n,
+          tracks: db.prepare("SELECT COUNT(*) AS n FROM tracks WHERE source_type != 'ai_voice'").get().n,
+          activeTracks: db.prepare("SELECT COUNT(*) AS n FROM tracks WHERE active = 1 AND source_type != 'ai_voice'").get().n,
           rotationBlocks: db.prepare('SELECT COUNT(*) AS n FROM rotation_blocks').get().n,
           clocks: db.prepare('SELECT COUNT(*) AS n FROM clocks').get().n,
           queued: db.prepare(`
@@ -194,7 +195,7 @@ export function registerAdminRoutes(app, { db, config, scheduler, relay }) {
 
     admin.get('/api/admin/tracks', async (_req, reply) => {
       reply.header('Cache-Control', 'no-store');
-      const rows = db.prepare('SELECT * FROM tracks ORDER BY created_at DESC, id DESC').all();
+      const rows = db.prepare("SELECT * FROM tracks WHERE source_type != 'ai_voice' ORDER BY created_at DESC, id DESC").all();
       return { tracks: rows.map(serializeTrack) };
     });
 
@@ -264,6 +265,14 @@ export function registerAdminRoutes(app, { db, config, scheduler, relay }) {
           return reply.code(400).send({ error: `Tier must be one of: ${TRACK_TIERS.join(', ')}` });
         }
 
+        const contentHash = await sha256File(tempPath);
+        const duplicate = db.prepare('SELECT id, title, artist FROM tracks WHERE content_hash = ?').get(contentHash);
+        if (duplicate) {
+          return reply.code(409).send({
+            error: `This audio file is already in the library as "${duplicate.title}" by ${duplicate.artist}`,
+            trackId: duplicate.id
+          });
+        }
         const common = metadata.common || {};
         const fallbackTitle = originalName.replace(/\.[^.]+$/, '') || 'Unknown Track';
         const parsedGenre = Array.isArray(common.genre) ? common.genre.join(', ') : common.genre;
@@ -284,8 +293,9 @@ export function registerAdminRoutes(app, { db, config, scheduler, relay }) {
           info = db.prepare(`
             INSERT INTO tracks
               (filename, original_name, title, artist, album, genre, duration_seconds, format,
-               bitrate, size_bytes, active, rotation_weight, energy, tier, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
+               bitrate, size_bytes, active, rotation_weight, energy, tier, content_hash,
+               source_type, musicbrainz_track_id, musicbrainz_release_id, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, 'upload', ?, ?, ?, ?)
           `).run(
             filename,
             originalName || null,
@@ -300,6 +310,9 @@ export function registerAdminRoutes(app, { db, config, scheduler, relay }) {
             rotationWeight,
             energy,
             tier,
+            contentHash,
+            common.musicbrainz_recordingid ? String(common.musicbrainz_recordingid).slice(0, 100) : null,
+            common.musicbrainz_albumid ? String(common.musicbrainz_albumid).slice(0, 100) : null,
             now,
             now
           );

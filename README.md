@@ -14,6 +14,10 @@ Screenshots show the **Night Signal Radio** demo station running on Stationeer.
 
 ![Stationeer On Air broadcast control](docs/screenshots/admin-onair.png)
 
+| Acquisition Inbox and Lidarr bridge | AI DJ / Station Voice |
+| --- | --- |
+| ![Stationeer acquisition inbox](docs/screenshots/admin-inbox.png) | ![Stationeer AI DJ control](docs/screenshots/admin-aidj.png) |
+
 | Library and upload | Clock editor |
 | --- | --- |
 | ![Stationeer library admin](docs/screenshots/admin-library.png) | ![Stationeer clock editor](docs/screenshots/admin-clocks.png) |
@@ -26,10 +30,12 @@ Screenshots show the **Night Signal Radio** demo station running on Stationeer.
 
 - First-run setup with a generated one-time token and no default password
 - Administrator login, database-backed sessions, CSRF protection, and rate-limited authentication
-- Audio upload and metadata parsing for MP3, FLAC, M4A/AAC, OGG/Opus, and WAV
+- Audio upload and metadata parsing for MP3, FLAC, M4A/AAC, OGG/Opus, and WAV, with SHA-256 duplicate detection
 - Track editing, activation, deletion, and private audio storage
 - On Air broadcast control center with delayed now-playing, stream/listener/scheduler health, listener count, upcoming queue, recent plays, and fail-closed live-source drop
-- Reusable clocks with ordered music slots, per-slot genre/tier/energy filters, slot weights, duplication, and automatic fallback marking
+- Acquisition Inbox with read-only watch folders, Lidarr connection testing, encrypted API key storage, content-hash dedupe, manual approval, auto-approve, and rejected/duplicate/failed diagnostics
+- AI DJ / Station Voice with encrypted provider keys, local templates or OpenAI-compatible LLM scripts, local/cloud TTS adapters, prepared voice inventory, voice clock slots, and automatic music fallback when a voice break is unavailable
+- Reusable clocks with ordered music slots, per-slot genre/tier/energy filters, slot weights, duplication, AI voice slots, and automatic fallback marking
 - Rotation blocks with time windows, weekdays, genre filters, energy filters, priorities, weights, artist/track separation, and optional clock assignment
 - A rolling scheduler that materializes a four-hour horizon, repeats clock slots in order, respects an eight-minute lead window, and never overwrites items already served to playout
 - Liquidsoap playout through private Icecast with backend track-change reporting
@@ -37,7 +43,7 @@ Screenshots show the **Night Signal Radio** demo station running on Stationeer.
 - A delayed public stream at `/stream-stable` with delayed now-playing metadata
 - Health and readiness endpoints, SQLite backups, and a draft admin/listener interface
 
-Shared multi-block schedule templates, non-music clock slot types, submissions, artist accounts, charts, requests, voting, analytics, AI DJ, email, payments, Reddit ingestion, native apps, and Roku are intentionally not part of this slice.
+Shared multi-block schedule templates, bundled GPU TTS models, news/weather feeds, track-intro scripting, submissions, artist accounts, charts, requests, voting, analytics, email, payments, Reddit ingestion, native apps, and Roku are intentionally not part of this slice.
 
 ## Requirements
 
@@ -117,9 +123,37 @@ Common `.env` values:
 | `TRUST_PROXY` | `false` | Set `true` behind a trusted reverse proxy |
 | `STATIONEER_UID` / `STATIONEER_GID` | Current host user | UID/GID used by backend and Liquidsoap so audio files are readable |
 
-Generated secret variables (`INTERNAL_TOKEN`, `SETUP_TOKEN`, Icecast passwords, and `LIVE_PASSWORD`) should be left to the initializer. Rotating a secret requires recreating the affected services; read `docs/operations.md`.
+Generated secret variables (`INTERNAL_TOKEN`, `SETUP_TOKEN`, `SETTINGS_ENCRYPTION_KEY`, Icecast passwords, and `LIVE_PASSWORD`) should be left to the initializer. Rotating a secret requires recreating the affected services; read `docs/operations.md`. Changing `SETTINGS_ENCRYPTION_KEY` makes saved Lidarr, LLM, and TTS keys unreadable until they are entered again.
 
 Settings changed in the admin **Station** tab update the public station API and listener page. Encoder labels and Liquidsoap settings come from `.env` and require container recreation.
+
+## Acquisition Inbox and Lidarr
+
+Mount or copy audio into `data/import/`. Files under `data/import/lidarr/` are tagged with Lidarr provenance; other files are tagged as a generic watch folder. On each scan Stationeer:
+
+- validates the audio and reads metadata
+- computes a SHA-256 content hash
+- checks the library and inbox for duplicates
+- creates a pending Inbox row for review, or approves it automatically if enabled
+- copies approved files into Stationeer's own library and rebuilds the queue
+- leaves the source file untouched
+
+The **Inbox** tab also stores a Lidarr URL and API key for a live connection test (`GET /api/v1/system/status`). The API key is encrypted at rest and never returned by the API. Stationeer never handles indexers, download clients, or deletion of Lidarr media.
+
+## AI DJ / Station Voice
+
+The **AI DJ** tab configures one station voice:
+
+- **Script mode:** safe templates (no LLM required) or an OpenAI-compatible chat endpoint with automatic fallback to templates.
+- **TTS provider:** OpenAI-compatible `/v1/audio/speech` or Stationeer self-hosted `/synthesize`.
+- **API keys:** encrypted at rest with `SETTINGS_ENCRYPTION_KEY` and never returned by the API.
+- **Inventory:** optionally auto-render ready breaks. Rendered voice files are normalized into Stationeer's private upload storage and hidden from the music library.
+
+Add a **Voice** slot to a clock (Station ID, time check, or generic break). If a matching ready voice segment exists, the scheduler places it in the queue. If none is available, it falls back to music and marks the queue row instead of leaving dead air.
+
+The repository does not bundle a GPU TTS model. Point the TTS URL at a local service such as an OpenAI-compatible Kokoro server, or at a Stationeer-compatible `/synthesize` service. Template mode works with any such local endpoint and no cloud LLM.
+
+See `docs/operations.md` for provider examples and safety details.
 
 ## Verification
 

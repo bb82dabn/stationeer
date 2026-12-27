@@ -172,6 +172,72 @@ export const MIGRATIONS = [
          SET clock_id = (SELECT id FROM clocks ORDER BY id LIMIT 1)
        WHERE clock_id IS NULL;
     `
+  },
+  {
+    version: 3,
+    name: 'integrations_and_ai_dj',
+    sql: `
+      CREATE TABLE secret_settings (
+        key TEXT PRIMARY KEY,
+        ciphertext TEXT NOT NULL,
+        iv TEXT NOT NULL,
+        auth_tag TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
+      ALTER TABLE tracks ADD COLUMN content_hash TEXT;
+      ALTER TABLE tracks ADD COLUMN source_type TEXT NOT NULL DEFAULT 'upload';
+      ALTER TABLE tracks ADD COLUMN source_path TEXT;
+      ALTER TABLE tracks ADD COLUMN musicbrainz_track_id TEXT;
+      ALTER TABLE tracks ADD COLUMN musicbrainz_release_id TEXT;
+      CREATE UNIQUE INDEX idx_tracks_content_hash_unique
+        ON tracks(content_hash)
+        WHERE content_hash IS NOT NULL;
+
+      CREATE TABLE import_inbox (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_path TEXT NOT NULL UNIQUE,
+        relative_path TEXT NOT NULL,
+        filename TEXT NOT NULL,
+        source_type TEXT NOT NULL DEFAULT 'watch_folder',
+        status TEXT NOT NULL DEFAULT 'pending',
+        title TEXT,
+        artist TEXT,
+        album TEXT,
+        genre TEXT,
+        duration_seconds REAL,
+        format TEXT,
+        bitrate INTEGER,
+        size_bytes INTEGER NOT NULL,
+        content_hash TEXT,
+        duplicate_track_id INTEGER REFERENCES tracks(id) ON DELETE SET NULL,
+        track_id INTEGER REFERENCES tracks(id) ON DELETE SET NULL,
+        error TEXT,
+        discovered_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        reviewed_at INTEGER
+      );
+      CREATE INDEX idx_import_inbox_status ON import_inbox(status, discovered_at);
+      CREATE INDEX idx_import_inbox_hash ON import_inbox(content_hash);
+
+      CREATE TABLE voice_segments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL,
+        label TEXT NOT NULL,
+        script TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'rendering',
+        error TEXT,
+        track_id INTEGER REFERENCES tracks(id) ON DELETE SET NULL,
+        provider TEXT,
+        voice TEXT,
+        model TEXT,
+        played_at INTEGER,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX idx_voice_segments_inventory ON voice_segments(status, kind, played_at);
+      CREATE INDEX idx_voice_segments_track ON voice_segments(track_id);
+    `
   }
 ];
 

@@ -4,7 +4,7 @@ import { loadConfig } from './config.js';
 async function main() {
   const config = loadConfig();
   const app = await buildApp(config);
-  const { scheduler, relay } = app.stationeer;
+  const { scheduler, relay, importer, aiDj } = app.stationeer;
 
   try {
     await app.listen({ port: config.port, host: config.host });
@@ -17,6 +17,8 @@ async function main() {
 
   relay.start();
   scheduler.start(app.log);
+  importer.start(app.log);
+  aiDj.start(app.log);
   app.log.info({ port: config.port, host: config.host }, 'Stationeer is listening');
 
   let closing = false;

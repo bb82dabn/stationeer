@@ -81,6 +81,11 @@ services:
       LIQUIDSOAP_CONTROL_TIMEOUT_MS: "2000"
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?Run node scripts/init.mjs before docker compose up}
       SETUP_TOKEN: ${SETUP_TOKEN:?Run node scripts/init.mjs before docker compose up}
+      SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:?Run node scripts/init.mjs before docker compose up}
+      IMPORT_DIR: /data/import
+      IMPORTER_POLL_MS: ${IMPORTER_POLL_MS:-30000}
+      IMPORTER_STABILITY_MS: ${IMPORTER_STABILITY_MS:-5000}
+      AI_RENDER_INTERVAL_MS: ${AI_RENDER_INTERVAL_MS:-60000}
       PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-http://localhost:3738}
       STATION_NAME: ${STATION_NAME:-My Station}
       STATION_DESCRIPTION: ${STATION_DESCRIPTION:-Independent internet radio}

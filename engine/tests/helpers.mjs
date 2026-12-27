@@ -12,7 +12,11 @@ export function testConfig(dir, overrides = {}) {
     STATIONEER_DATA_DIR: dir,
     INTERNAL_TOKEN: 'a'.repeat(32),
     SETUP_TOKEN: 'b'.repeat(24),
+    SETTINGS_ENCRYPTION_KEY: 'c'.repeat(64),
     SCHEDULER_AUTOSTART: 'false',
+    IMPORTER_AUTOSTART: 'false',
+    AI_AUTORENDER_START: 'false',
+    IMPORTER_STABILITY_MS: '0',
     SCHEDULER_HORIZON_HOURS: '1',
     SCHEDULER_INITIAL_DELAY_MS: '0',
     STABLE_STREAM_DELAY_SECONDS: '30',
@@ -134,17 +138,20 @@ export function insertClock(db, { name = 'Test Clock', description = '', slots =
   const clockId = Number(info.lastInsertRowid);
   const insertSlot = db.prepare(`
     INSERT INTO clock_slots (clock_id, position, slot_type, label, params_json, created_at, updated_at)
-    VALUES (?, ?, 'music', ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
   slots.forEach((slot, position) => {
-    const params = {
-      genres: slot.genres || [],
-      tiers: slot.tiers || [],
-      minEnergy: slot.minEnergy ?? null,
-      maxEnergy: slot.maxEnergy ?? null,
-      weight: slot.weight ?? 1
-    };
-    insertSlot.run(clockId, position, slot.label || `Slot ${position + 1}`, JSON.stringify(params), now, now);
+    const type = slot.type === 'voice' ? 'voice' : 'music';
+    const params = type === 'voice'
+      ? { kind: slot.voiceKind || slot.kind || 'generic' }
+      : {
+          genres: slot.genres || [],
+          tiers: slot.tiers || [],
+          minEnergy: slot.minEnergy ?? null,
+          maxEnergy: slot.maxEnergy ?? null,
+          weight: slot.weight ?? 1
+        };
+    insertSlot.run(clockId, position, type, slot.label || `Slot ${position + 1}`, JSON.stringify(params), now, now);
   });
   return { id: clockId, name, slots: db.prepare('SELECT * FROM clock_slots WHERE clock_id = ? ORDER BY position').all(clockId) };
 }

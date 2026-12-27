@@ -292,6 +292,8 @@ td .row { gap: 0.35rem; flex-wrap: nowrap; }
 .clock-slot { border: 1px solid var(--line); border-radius: 12px; background: #0e1317; padding: 0.9rem; }
 .slot-head { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 0.7rem; }
 .slot-head strong { color: var(--accent); font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.1em; }
+.badge.live-badge { color: #ffd8d5; border-color: rgba(255, 90, 82, 0.45); }
+.form-grid .span-2 { grid-column: span 2; }
 .slot-summary { display: grid; gap: 0.2rem; }
 .onair-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr); gap: 1rem; margin-bottom: 1rem; align-items: stretch; }
 .onair-grid .panel { margin-bottom: 0; }

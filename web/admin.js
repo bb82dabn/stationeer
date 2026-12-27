@@ -10,6 +10,8 @@
     tracks: [],
     blocks: [],
     clocks: [],
+    imports: [],
+    ai: null,
     statusTimer: null,
     activeTab: 'onair'
   };
@@ -264,7 +266,12 @@
     return [...$('rotation-days').querySelectorAll('input[type="checkbox"]:checked')].map((input) => Number(input.value));
   }
 
+  const VOICE_KIND_LABELS = { station_id: 'station ID', time_check: 'time check', generic: 'generic break' };
+
   function clockSlotSummary(slot) {
+    if (slot.type === 'voice') {
+      return `${slot.label}: AI DJ voice (${VOICE_KIND_LABELS[slot.voiceKind] || 'generic break'})`;
+    }
     const genres = slot.genres?.length ? slot.genres.join(', ') : 'all genres';
     const tiers = slot.tiers?.length ? slot.tiers.join('/') : 'all tiers';
     const energy = slot.minEnergy !== null || slot.maxEnergy !== null
@@ -342,19 +349,30 @@
     updateClockSlotNumbers();
   }
 
+  function syncClockSlotType(root) {
+    const isVoice = root.querySelector('.slot-type').value === 'voice';
+    root.classList.toggle('voice', isVoice);
+    for (const element of root.querySelectorAll('.music-only')) element.classList.toggle('hidden', isVoice);
+    for (const element of root.querySelectorAll('.voice-only')) element.classList.toggle('hidden', !isVoice);
+  }
+
   function addClockSlot(slot = {}) {
     const fragment = $('clock-slot-template').content.cloneNode(true);
     const root = fragment.querySelector('.clock-slot');
     root.querySelector('.slot-label').value = slot.label || '';
+    root.querySelector('.slot-type').value = slot.type === 'voice' ? 'voice' : 'music';
+    root.querySelector('.slot-voice-kind').value = slot.voiceKind || 'generic';
     root.querySelector('.slot-genres').value = Array.isArray(slot.genres) ? slot.genres.join(', ') : '';
     root.querySelector('.slot-tiers').value = Array.isArray(slot.tiers) ? slot.tiers.join(', ') : '';
     root.querySelector('.slot-min-energy').value = slot.minEnergy ?? '';
     root.querySelector('.slot-max-energy').value = slot.maxEnergy ?? '';
     root.querySelector('.slot-weight').value = slot.weight ?? 1;
+    root.querySelector('.slot-type').addEventListener('change', () => syncClockSlotType(root));
     root.querySelector('.slot-up').addEventListener('click', () => moveClockSlot(root, -1));
     root.querySelector('.slot-down').addEventListener('click', () => moveClockSlot(root, 1));
     root.querySelector('.slot-remove').addEventListener('click', () => removeClockSlot(root));
     $('clock-slots').appendChild(fragment);
+    syncClockSlotType(root);
     updateClockSlotNumbers();
   }
 
@@ -382,14 +400,25 @@
   }
 
   function collectClockSlots() {
-    return [...$('clock-slots').querySelectorAll('.clock-slot')].map((root) => ({
-      label: root.querySelector('.slot-label').value.trim(),
-      genres: root.querySelector('.slot-genres').value.split(',').map((value) => value.trim()).filter(Boolean),
-      tiers: root.querySelector('.slot-tiers').value.split(',').map((value) => value.trim()).filter(Boolean),
-      minEnergy: optionalNumber(root.querySelector('.slot-min-energy').value),
-      maxEnergy: optionalNumber(root.querySelector('.slot-max-energy').value),
-      weight: Number(root.querySelector('.slot-weight').value)
-    }));
+    return [...$('clock-slots').querySelectorAll('.clock-slot')].map((root) => {
+      const type = root.querySelector('.slot-type').value;
+      if (type === 'voice') {
+        return {
+          label: root.querySelector('.slot-label').value.trim(),
+          type: 'voice',
+          voiceKind: root.querySelector('.slot-voice-kind').value
+        };
+      }
+      return {
+        label: root.querySelector('.slot-label').value.trim(),
+        type: 'music',
+        genres: root.querySelector('.slot-genres').value.split(',').map((value) => value.trim()).filter(Boolean),
+        tiers: root.querySelector('.slot-tiers').value.split(',').map((value) => value.trim()).filter(Boolean),
+        minEnergy: optionalNumber(root.querySelector('.slot-min-energy').value),
+        maxEnergy: optionalNumber(root.querySelector('.slot-max-energy').value),
+        weight: Number(root.querySelector('.slot-weight').value)
+      };
+    });
   }
 
   async function saveClock(event) {
@@ -746,6 +775,327 @@
     }
   }
 
+  function importStatusBadge(status) {
+    const kind = status === 'approved' ? 'good' : status === 'pending' ? 'warn' : status === 'rejected' ? '' : 'live-badge';
+    return badge(status, kind);
+  }
+
+  function renderImports(rows) {
+    const body = $('imports-body');
+    body.replaceChildren();
+    if (!rows.length) {
+      body.appendChild(emptyRow(5, 'No files discovered yet. Drop audio into the watch folder or mount a Lidarr folder under data/import/lidarr, then scan.'));
+      return;
+    }
+    for (const item of rows) {
+      const tr = document.createElement('tr');
+      const titleCell = document.createElement('td');
+      const title = document.createElement('div');
+      title.textContent = item.title || item.filename;
+      const sub = document.createElement('div');
+      sub.className = 'muted small';
+      sub.textContent = item.artist || '';
+      titleCell.append(title, sub);
+      tr.appendChild(titleCell);
+      tr.appendChild(cell(item.relativePath, 'mono small'));
+      const details = document.createElement('td');
+      const meta = document.createElement('div');
+      meta.textContent = item.durationSeconds ? `${formatDuration(item.durationSeconds)} · ${item.format || 'audio'}` : (item.error || '—');
+      meta.className = item.error && !item.durationSeconds ? 'small' : 'small muted';
+      const source = document.createElement('div');
+      source.className = 'muted small';
+      source.textContent = `${item.sourceType} · ${Math.round((item.sizeBytes || 0) / 1024)} KB`;
+      details.append(meta, source);
+      tr.appendChild(details);
+      const statusCell = document.createElement('td');
+      statusCell.appendChild(importStatusBadge(item.status));
+      if (item.error && item.durationSeconds) {
+        const note = document.createElement('div');
+        note.className = 'muted small';
+        note.textContent = item.error;
+        statusCell.appendChild(note);
+      }
+      tr.appendChild(statusCell);
+      const actions = document.createElement('td');
+      const row = document.createElement('div');
+      row.className = 'row';
+      if (item.status === 'pending') row.appendChild(button('Approve', 'btn-small btn-primary', () => approveImport(item)));
+      if (['pending', 'duplicate', 'failed'].includes(item.status)) row.appendChild(button('Reject', 'btn-small btn-danger', () => rejectImport(item)));
+      actions.appendChild(row);
+      tr.appendChild(actions);
+      body.appendChild(tr);
+    }
+  }
+
+  function renderImportScanStatus(lastScan, counts) {
+    const el = $('import-last-scan');
+    if (!lastScan) {
+      el.textContent = 'No scan has run yet.';
+      return;
+    }
+    const pending = counts?.pending || 0;
+    const failed = counts?.failed || 0;
+    const duplicate = counts?.duplicate || 0;
+    const when = lastScan.at ? new Date(lastScan.at).toLocaleString() : 'unknown';
+    el.textContent = lastScan.error
+      ? `Last scan ${when} failed: ${lastScan.error}`
+      : `Last scan ${when}: discovered ${lastScan.discovered || 0}, approved ${lastScan.approved || 0}, pending ${pending}, duplicates ${duplicate}, failed ${failed}.`;
+  }
+
+  async function loadInbox() {
+    const [data, integrations] = await Promise.all([
+      api('/api/admin/imports?limit=100'),
+      api('/api/admin/integrations')
+    ]);
+    state.imports = data.imports || [];
+    $('lidarr-url').value = integrations.lidarr?.url || '';
+    $('lidarr-enabled').checked = Boolean(integrations.lidarr?.enabled);
+    $('lidarr-clear-key').checked = false;
+    $('lidarr-api-key').value = '';
+    $('lidarr-api-key').placeholder = integrations.lidarr?.apiKeyConfigured ? 'Saved key configured — leave blank to keep' : 'Paste Lidarr API key';
+    $('import-watch-dir').textContent = data.import?.watchDir || '';
+    $('import-auto-approve').checked = Boolean(data.import?.autoApprove);
+    renderImports(state.imports);
+    renderImportScanStatus(data.import?.lastScan, data.counts);
+  }
+
+  async function saveLidarrSettings(event) {
+    event.preventDefault();
+    const payload = {
+      url: $('lidarr-url').value,
+      enabled: $('lidarr-enabled').checked,
+      clearApiKey: $('lidarr-clear-key').checked
+    };
+    if ($('lidarr-api-key').value.trim()) payload.apiKey = $('lidarr-api-key').value.trim();
+    try {
+      await api('/api/admin/integrations/lidarr', { method: 'PATCH', body: payload });
+      toast('Lidarr connection settings saved.');
+      await loadInbox();
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
+  }
+
+  async function testLidarr() {
+    const status = $('lidarr-test-status');
+    const btn = $('lidarr-test-button');
+    btn.disabled = true;
+    status.textContent = 'Testing Lidarr connection…';
+    try {
+      const result = await api('/api/admin/integrations/lidarr/test', { method: 'POST' });
+      status.textContent = `Connected to ${result.instanceName || 'Lidarr'}${result.version ? ` ${result.version}` : ''}.`;
+      toast(status.textContent);
+    } catch (err) {
+      status.textContent = errorText(err);
+      toast(errorText(err), 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function saveImportSettings(event) {
+    event.preventDefault();
+    try {
+      await api('/api/admin/integrations/import', { method: 'PATCH', body: { autoApprove: $('import-auto-approve').checked } });
+      toast('Import settings saved.');
+      await loadInbox();
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
+  }
+
+  async function scanImports() {
+    const btn = $('import-scan-button');
+    btn.disabled = true;
+    btn.textContent = 'Scanning…';
+    try {
+      const data = await api('/api/admin/imports/scan', { method: 'POST' });
+      const r = data.result || {};
+      toast(`Scan complete: ${r.discovered || 0} discovered, ${r.approved || 0} approved, ${r.duplicates || 0} duplicates, ${r.failed || 0} failed.`);
+      await loadInbox();
+      await Promise.all([loadTracks(), loadQueue(), refreshStatus()]);
+    } catch (err) {
+      toast(errorText(err), 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Scan now';
+    }
+  }
+
+  async function approveImport(item) {
+    try {
+      const data = await api(`/api/admin/imports/${item.id}/approve`, { method: 'POST' });
+      toast(`Imported "${data.track.title}" by ${data.track.artist}.`);
+      await Promise.all([loadInbox(), loadTracks(), loadQueue(), refreshStatus()]);
+    } catch (err) {
+      toast(errorText(err), 'error');
+      await loadInbox().catch(() => {});
+    }
+  }
+
+  async function rejectImport(item) {
+    if (!window.confirm(`Reject "${item.title || item.filename}" from the inbox? The source file will not be deleted.`)) return;
+    try {
+      await api(`/api/admin/imports/${item.id}/reject`, { method: 'POST' });
+      toast('Import rejected. The source file was left untouched.');
+      await loadInbox();
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
+  }
+
+  function aiKindLabel(kind) {
+    return kind === 'station_id' ? 'Station ID' : kind === 'time_check' ? 'Time check' : 'Generic break';
+  }
+
+  function renderAiSegments(rows) {
+    const body = $('ai-segments-body');
+    body.replaceChildren();
+    if (!rows.length) {
+      body.appendChild(emptyRow(7, 'No voice segments yet. Render one above after configuring a TTS endpoint.'));
+      return;
+    }
+    for (const segment of rows) {
+      const tr = document.createElement('tr');
+      tr.appendChild(cell(aiKindLabel(segment.kind)));
+      const scriptCell = document.createElement('td');
+      scriptCell.textContent = segment.script.length > 150 ? `${segment.script.slice(0, 150)}…` : segment.script;
+      scriptCell.title = segment.script;
+      tr.appendChild(scriptCell);
+      tr.appendChild(cell(segment.durationSeconds ? formatDuration(segment.durationSeconds) : '—'));
+      const statusCell = document.createElement('td');
+      const statusKind = segment.status === 'ready' ? 'good' : segment.status === 'failed' ? 'live-badge' : 'warn';
+      statusCell.appendChild(badge(segment.status, statusKind));
+      if (segment.error) {
+        const err = document.createElement('div');
+        err.className = 'muted small';
+        err.textContent = segment.error;
+        statusCell.appendChild(err);
+      }
+      tr.appendChild(statusCell);
+      tr.appendChild(cell(segment.scheduled ? 'Queued' : segment.playedAt ? 'Played' : 'No'));
+      tr.appendChild(cell(formatDate(segment.createdAt)));
+      const actions = document.createElement('td');
+      actions.appendChild(button('Delete', 'btn-small btn-danger', () => deleteAiSegment(segment, segment.scheduled)));
+      if (segment.scheduled) actions.querySelector('button').disabled = true;
+      tr.appendChild(actions);
+      body.appendChild(tr);
+    }
+  }
+
+  function renderAiProfile(data) {
+    const profile = data.profile;
+    state.ai = data;
+    $('ai-enabled').checked = Boolean(profile.enabled);
+    $('ai-persona').value = profile.personaName || '';
+    $('ai-script-mode').value = profile.scriptMode || 'template';
+    $('ai-llm-url').value = profile.llmUrl || '';
+    $('ai-llm-model').value = profile.llmModel || '';
+    $('ai-tts-provider').value = profile.ttsProvider || 'openai';
+    $('ai-tts-url').value = profile.ttsUrl || '';
+    $('ai-tts-model').value = profile.ttsModel || '';
+    $('ai-tts-voice').value = profile.ttsVoice || '';
+    $('ai-max-words').value = profile.maxWords;
+    $('ai-inventory').value = profile.inventoryPerKind;
+    $('ai-auto-render').checked = Boolean(profile.autoRender);
+    $('ai-llm-key').value = '';
+    $('ai-tts-key').value = '';
+    $('ai-clear-llm').checked = false;
+    $('ai-clear-tts').checked = false;
+    $('ai-llm-key').placeholder = profile.llmApiKeyConfigured ? 'Saved key configured — leave blank' : 'Optional for local LLMs';
+    $('ai-tts-key').placeholder = profile.ttsApiKeyConfigured ? 'Saved key configured — leave blank' : 'Optional for local TTS';
+    $('ai-status-badge').textContent = profile.enabled ? 'Enabled' : 'Disabled';
+    $('ai-status-badge').className = `badge ${profile.enabled ? 'good' : ''}`.trim();
+    const inv = data.inventory || {};
+    $('ai-inventory-summary').textContent = `Ready inventory — Station ID: ${inv.station_id || 0} · Time check: ${inv.time_check || 0} · Generic: ${inv.generic || 0}`;
+    renderAiSegments(data.segments || []);
+  }
+
+  async function loadAiDj() {
+    const data = await api('/api/admin/ai-dj');
+    renderAiProfile(data);
+  }
+
+  async function saveAiDj(event) {
+    event.preventDefault();
+    const payload = {
+      enabled: $('ai-enabled').checked,
+      personaName: $('ai-persona').value,
+      scriptMode: $('ai-script-mode').value,
+      llmUrl: $('ai-llm-url').value,
+      llmModel: $('ai-llm-model').value,
+      ttsProvider: $('ai-tts-provider').value,
+      ttsUrl: $('ai-tts-url').value,
+      ttsModel: $('ai-tts-model').value,
+      ttsVoice: $('ai-tts-voice').value,
+      maxWords: Number($('ai-max-words').value),
+      inventoryPerKind: Number($('ai-inventory').value),
+      autoRender: $('ai-auto-render').checked,
+      clearLlmApiKey: $('ai-clear-llm').checked,
+      clearTtsApiKey: $('ai-clear-tts').checked
+    };
+    if ($('ai-llm-key').value.trim()) payload.llmApiKey = $('ai-llm-key').value.trim();
+    if ($('ai-tts-key').value.trim()) payload.ttsApiKey = $('ai-tts-key').value.trim();
+    try {
+      await api('/api/admin/ai-dj', { method: 'PATCH', body: payload });
+      toast('AI DJ settings saved.');
+      await loadAiDj();
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
+  }
+
+  async function renderAiVoice(event) {
+    event.preventDefault();
+    const button = $('ai-render-button');
+    const status = $('ai-render-status');
+    button.disabled = true;
+    status.textContent = 'Generating script and rendering audio…';
+    try {
+      const data = await api('/api/admin/ai-dj/render', {
+        method: 'POST',
+        body: { kind: $('ai-render-kind').value, script: $('ai-render-script').value.trim() || undefined }
+      });
+      status.textContent = `Ready: ${data.segment.label} (${formatDuration(data.segment.durationSeconds)}).`;
+      $('ai-render-script').value = '';
+      toast('Voice segment rendered and ready for voice clock slots.');
+      await loadAiDj();
+    } catch (err) {
+      status.textContent = errorText(err);
+      toast(errorText(err), 'error');
+      await loadAiDj().catch(() => {});
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function deleteAiSegment(segment, scheduled) {
+    if (scheduled) return;
+    if (!window.confirm(`Delete this ${aiKindLabel(segment.kind)} voice segment?`)) return;
+    try {
+      await api(`/api/admin/ai-dj/segments/${segment.id}`, { method: 'DELETE' });
+      toast('Voice segment deleted.');
+      await Promise.all([loadAiDj(), loadQueue(), refreshStatus()]);
+    } catch (err) {
+      toast(errorText(err), 'error');
+      await loadAiDj().catch(() => {});
+    }
+  }
+
+  async function rebuildAiQueue() {
+    const btn = $('ai-rebuild-queue');
+    btn.disabled = true;
+    try {
+      const data = await api('/api/admin/queue/rebuild', { method: 'POST' });
+      toast(`Queue rebuilt: ${data.result?.generated || 0} generated.`);
+      await Promise.all([loadQueue(), loadPlays(), refreshStatus(), loadAiDj()]);
+    } catch (err) {
+      toast(errorText(err), 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   function startPolling() {
     if (state.statusTimer) clearInterval(state.statusTimer);
     state.statusTimer = setInterval(async () => {
@@ -761,7 +1111,7 @@
   }
 
   async function loadAll() {
-    await Promise.all([refreshStatus(), loadTracks(), loadClocks(), loadQueue(), loadPlays(), loadStation()]);
+    await Promise.all([refreshStatus(), loadTracks(), loadInbox(), loadAiDj(), loadClocks(), loadQueue(), loadPlays(), loadStation()]);
     await loadRotation();
   }
 
@@ -770,8 +1120,14 @@
     for (const tab of document.querySelectorAll('.tab')) {
       tab.classList.toggle('is-active', tab.dataset.tab === name);
     }
-    for (const panelName of ['onair', 'library', 'clocks', 'rotation', 'queue', 'station']) {
+    for (const panelName of ['onair', 'library', 'inbox', 'clocks', 'rotation', 'queue', 'aidj', 'station']) {
       $(`tab-${panelName}`).classList.toggle('hidden', panelName !== name);
+    }
+    if (name === 'inbox') {
+      loadInbox().catch((err) => toast(errorText(err), 'error'));
+    }
+    if (name === 'aidj') {
+      loadAiDj().catch((err) => toast(errorText(err), 'error'));
     }
     if (name === 'clocks') {
       loadClocks().catch((err) => toast(errorText(err), 'error'));
@@ -859,6 +1215,16 @@
     $('clock-add-slot').addEventListener('click', () => addClockSlot({ label: '', weight: 1 }));
     $('clock-cancel').addEventListener('click', resetClockForm);
     $('clocks-refresh').addEventListener('click', () => loadClocks().catch((err) => toast(errorText(err), 'error')));
+
+    $('lidarr-form').addEventListener('submit', saveLidarrSettings);
+    $('lidarr-test-button').addEventListener('click', testLidarr);
+    $('import-settings-form').addEventListener('submit', saveImportSettings);
+    $('import-scan-button').addEventListener('click', scanImports);
+    $('imports-refresh').addEventListener('click', () => loadInbox().catch((err) => toast(errorText(err), 'error')));
+    $('ai-form').addEventListener('submit', saveAiDj);
+    $('ai-render-form').addEventListener('submit', renderAiVoice);
+    $('ai-segments-refresh').addEventListener('click', () => loadAiDj().catch((err) => toast(errorText(err), 'error')));
+    $('ai-rebuild-queue').addEventListener('click', rebuildAiQueue);
 
     $('rotation-form').addEventListener('submit', saveRotation);
     $('rotation-cancel').addEventListener('click', resetRotationForm);
