@@ -122,6 +122,7 @@ export function validateRotationInput(body = {}, existing = null) {
     weight: existing.weight,
     artist_separation_minutes: existing.artist_separation_minutes,
     track_gap_minutes: existing.track_gap_minutes,
+    clock_id: existing.clock_id ?? null,
     enabled: Boolean(existing.enabled)
   } : {
     name: 'Always On',
@@ -135,6 +136,7 @@ export function validateRotationInput(body = {}, existing = null) {
     weight: 1,
     artist_separation_minutes: 60,
     track_gap_minutes: 120,
+    clock_id: null,
     enabled: true
   };
 
@@ -150,6 +152,7 @@ export function validateRotationInput(body = {}, existing = null) {
     weight: body.weight ?? current.weight,
     artist_separation_minutes: body.artist_separation_minutes ?? body.artistSeparationMinutes ?? current.artist_separation_minutes,
     track_gap_minutes: body.track_gap_minutes ?? body.trackGapMinutes ?? current.track_gap_minutes,
+    clock_id: body.clock_id !== undefined ? body.clock_id : body.clockId !== undefined ? body.clockId : current.clock_id,
     enabled: body.enabled !== undefined ? boolean(body.enabled) : current.enabled
   };
 
@@ -198,6 +201,13 @@ export function validateRotationInput(body = {}, existing = null) {
   const trackGap = integer(merged.track_gap_minutes, 0, 1440, 'Track gap');
   if (trackGap.error) return { error: trackGap.error };
 
+  let clockId = null;
+  if (merged.clock_id !== null && merged.clock_id !== undefined && merged.clock_id !== '') {
+    const parsed = positiveInteger(merged.clock_id);
+    if (!parsed) return { error: 'Clock selection is invalid' };
+    clockId = parsed;
+  }
+
   return {
     values: {
       name: name.value,
@@ -211,8 +221,123 @@ export function validateRotationInput(body = {}, existing = null) {
       weight: weightValue,
       artist_separation_minutes: artistGap.value,
       track_gap_minutes: trackGap.value,
+      clock_id: clockId,
       enabled: merged.enabled ? 1 : 0
     }
+  };
+}
+
+function positiveInteger(value) {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+function listFrom(value) {
+  if (Array.isArray(value)) return value.map((item) => String(item).trim()).filter(Boolean);
+  if (typeof value === 'string') return value.split(',').map((item) => item.trim()).filter(Boolean);
+  return [];
+}
+
+export function validateClockInput(body = {}, existing = null) {
+  const nameResult = text(body.name ?? existing?.name ?? '', 100, { required: true });
+  if (nameResult.error) return { error: `Clock name: ${nameResult.error}` };
+  const descriptionResult = body.description !== undefined
+    ? text(body.description, 400)
+    : text(existing?.description || '', 400);
+  if (descriptionResult.error) return { error: `Description: ${descriptionResult.error}` };
+
+  const rawSlots = body.slots !== undefined ? body.slots : existing?.slots;
+  if (!Array.isArray(rawSlots) || rawSlots.length === 0) return { error: 'A clock needs at least one slot' };
+  if (rawSlots.length > 50) return { error: 'A clock can contain at most 50 slots' };
+
+  const canonicalTiers = new Map(TRACK_TIERS.map((tier) => [tier.toLowerCase(), tier]));
+  const slots = [];
+  for (let index = 0; index < rawSlots.length; index++) {
+    const input = rawSlots[index] || {};
+    const labelResult = text(input.label, 80, { required: true });
+    if (labelResult.error) return { error: `Slot ${index + 1} label: ${labelResult.error}` };
+
+    const slotType = String(input.slot_type ?? input.type ?? 'music').toLowerCase();
+    if (slotType !== 'music') return { error: `Slot ${index + 1} type must be "music" in this release` };
+
+    const rawGenres = listFrom(input.genres);
+    if (rawGenres.length > 50 || rawGenres.some((genre) => genre.length > 100)) {
+      return { error: `Slot ${index + 1} genres must contain at most 50 names of 100 characters or fewer` };
+    }
+    const genres = [...new Set(rawGenres)];
+
+    const rawTiers = listFrom(input.tiers);
+    const tiers = [];
+    for (const tier of rawTiers) {
+      const canonical = canonicalTiers.get(tier.toLowerCase());
+      if (!canonical) return { error: `Slot ${index + 1} has unknown tier "${tier}"` };
+      if (!tiers.includes(canonical)) tiers.push(canonical);
+    }
+
+    const minEnergy = optionalEnergy(input.minEnergy ?? input.min_energy, `Slot ${index + 1} minimum energy`);
+    if (minEnergy.error) return { error: minEnergy.error };
+    const maxEnergy = optionalEnergy(input.maxEnergy ?? input.max_energy, `Slot ${index + 1} maximum energy`);
+    if (maxEnergy.error) return { error: maxEnergy.error };
+    if (minEnergy.value !== null && maxEnergy.value !== null && minEnergy.value > maxEnergy.value) {
+      return { error: `Slot ${index + 1} minimum energy cannot exceed maximum energy` };
+    }
+
+    const weight = input.weight === undefined || input.weight === '' ? 1 : Number(input.weight);
+    if (!Number.isFinite(weight) || weight < 0.01 || weight > 100) {
+      return { error: `Slot ${index + 1} weight must be between 0.01 and 100` };
+    }
+
+    slots.push({
+      position: index,
+      slot_type: 'music',
+      label: labelResult.value,
+      params: {
+        genres,
+        tiers,
+        minEnergy: minEnergy.value,
+        maxEnergy: maxEnergy.value,
+        weight
+      }
+    });
+  }
+
+  return {
+    values: {
+      name: nameResult.value,
+      description: descriptionResult.value || '',
+      slots
+    }
+  };
+}
+
+export function serializeClockSlot(row) {
+  let params = {};
+  try {
+    params = JSON.parse(row.params_json || '{}') || {};
+  } catch {}
+  return {
+    id: row.id,
+    clockId: row.clock_id,
+    position: row.position,
+    type: row.slot_type,
+    label: row.label,
+    genres: Array.isArray(params.genres) ? params.genres : [],
+    tiers: Array.isArray(params.tiers) ? params.tiers : [],
+    minEnergy: params.minEnergy ?? null,
+    maxEnergy: params.maxEnergy ?? null,
+    weight: Number.isFinite(Number(params.weight)) ? Number(params.weight) : 1
+  };
+}
+
+export function serializeClock(row, slots = []) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description || '',
+    slots: slots.map(serializeClockSlot),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
   };
 }
 
@@ -236,6 +361,8 @@ export function serializeRotationBlock(row) {
     weight: row.weight,
     artistSeparationMinutes: row.artist_separation_minutes,
     trackGapMinutes: row.track_gap_minutes,
+    clockId: row.clock_id ?? null,
+    clockName: row.clock_name || null,
     enabled: Boolean(row.enabled),
     createdAt: row.created_at,
     updatedAt: row.updated_at

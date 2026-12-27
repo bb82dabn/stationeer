@@ -7,7 +7,9 @@ import { parseFile } from 'music-metadata';
 import { getStationSettings, isSetupComplete, setStationSettings } from '../db.js';
 import {
   TRACK_TIERS,
+  serializeClock,
   serializeRotationBlock,
+  validateClockInput,
   validateRotationInput,
   validateStationInput,
   validateTrackPatch
@@ -44,6 +46,12 @@ function serializeQueueRow(row) {
     id: row.id,
     blockId: row.block_id,
     blockName: row.block_name,
+    clockId: row.clock_id ?? null,
+    clockName: row.clock_name || null,
+    clockSlotId: row.clock_slot_id ?? null,
+    clockSlotIndex: row.clock_slot_index ?? null,
+    slotLabel: row.slot_label || null,
+    slotFallback: Boolean(row.slot_fallback),
     trackId: row.track_id,
     title: row.title,
     artist: row.artist,
@@ -66,6 +74,61 @@ function cleanText(value, max, fallback = '') {
   return (textValue || fallback).slice(0, max);
 }
 
+function clockWithSlots(db, id) {
+  const row = db.prepare('SELECT * FROM clocks WHERE id = ?').get(id);
+  if (!row) return null;
+  const slots = db.prepare('SELECT * FROM clock_slots WHERE clock_id = ? ORDER BY position ASC, id ASC').all(id);
+  return serializeClock(row, slots);
+}
+
+function listClocks(db) {
+  const rows = db.prepare('SELECT * FROM clocks ORDER BY name COLLATE NOCASE ASC, id ASC').all();
+  const slotsStmt = db.prepare('SELECT * FROM clock_slots WHERE clock_id = ? ORDER BY position ASC, id ASC');
+  return rows.map((row) => serializeClock(row, slotsStmt.all(row.id)));
+}
+
+function rotationBlockById(db, id) {
+  return db.prepare(`
+    SELECT rb.*, c.name AS clock_name
+      FROM rotation_blocks rb
+      LEFT JOIN clocks c ON c.id = rb.clock_id
+     WHERE rb.id = ?
+  `).get(id);
+}
+
+function saveClock(db, values, existingId = null, now = Date.now()) {
+  return db.transaction(() => {
+    let clockId = existingId;
+    if (existingId) {
+      const updated = db.prepare('UPDATE clocks SET name = ?, description = ?, updated_at = ? WHERE id = ?')
+        .run(values.name, values.description, now, existingId);
+      if (!updated.changes) return null;
+      db.prepare('DELETE FROM clock_slots WHERE clock_id = ?').run(existingId);
+    } else {
+      const inserted = db.prepare('INSERT INTO clocks (name, description, created_at, updated_at) VALUES (?, ?, ?, ?)')
+        .run(values.name, values.description, now, now);
+      clockId = Number(inserted.lastInsertRowid);
+    }
+    const insertSlot = db.prepare(`
+      INSERT INTO clock_slots
+        (clock_id, position, slot_type, label, params_json, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `);
+    for (const slot of values.slots) {
+      insertSlot.run(
+        clockId,
+        slot.position,
+        slot.slot_type,
+        slot.label,
+        JSON.stringify(slot.params),
+        now,
+        now
+      );
+    }
+    return clockWithSlots(db, clockId);
+  })();
+}
+
 export function registerAdminRoutes(app, { db, config, scheduler, relay }) {
   app.register(async (admin) => {
     admin.addHook('preHandler', requireAdmin);
@@ -80,6 +143,7 @@ export function registerAdminRoutes(app, { db, config, scheduler, relay }) {
           tracks: db.prepare('SELECT COUNT(*) AS n FROM tracks').get().n,
           activeTracks: db.prepare('SELECT COUNT(*) AS n FROM tracks WHERE active = 1').get().n,
           rotationBlocks: db.prepare('SELECT COUNT(*) AS n FROM rotation_blocks').get().n,
+          clocks: db.prepare('SELECT COUNT(*) AS n FROM clocks').get().n,
           queued: db.prepare(`
             SELECT COUNT(*) AS n FROM schedule_runs
              WHERE channel_id = ? AND played_at IS NULL AND skipped_at IS NULL AND scheduled_end > ?
@@ -283,9 +347,79 @@ export function registerAdminRoutes(app, { db, config, scheduler, relay }) {
       return { ok: true };
     });
 
+    admin.get('/api/admin/clocks', async (_req, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      return { clocks: listClocks(db) };
+    });
+
+    admin.post('/api/admin/clocks', async (req, reply) => {
+      const result = validateClockInput(req.body || {}, null);
+      if (result.error) return reply.code(400).send({ error: result.error });
+      const clock = saveClock(db, result.values, null, Date.now());
+      return reply.code(201).send({ clock });
+    });
+
+    admin.patch('/api/admin/clocks/:id', async (req, reply) => {
+      const id = positiveId(req.params.id);
+      if (!id) return reply.code(400).send({ error: 'Invalid clock id' });
+      const existing = clockWithSlots(db, id);
+      if (!existing) return reply.code(404).send({ error: 'Clock not found' });
+      const result = validateClockInput(req.body || {}, existing);
+      if (result.error) return reply.code(400).send({ error: result.error });
+      const now = Date.now();
+      const clock = saveClock(db, result.values, id, now);
+      try {
+        scheduler.rebuildQueue(now);
+      } catch (err) {
+        app.log.error({ err }, '[admin] queue rebuild failed after clock update');
+      }
+      return { clock };
+    });
+
+    admin.delete('/api/admin/clocks/:id', async (req, reply) => {
+      const id = positiveId(req.params.id);
+      if (!id) return reply.code(400).send({ error: 'Invalid clock id' });
+      const info = db.prepare('DELETE FROM clocks WHERE id = ?').run(id);
+      if (!info.changes) return reply.code(404).send({ error: 'Clock not found' });
+      try {
+        scheduler.rebuildQueue(Date.now());
+      } catch (err) {
+        app.log.error({ err }, '[admin] queue rebuild failed after clock delete');
+      }
+      return { ok: true };
+    });
+
+    admin.post('/api/admin/clocks/:id/duplicate', async (req, reply) => {
+      const id = positiveId(req.params.id);
+      if (!id) return reply.code(400).send({ error: 'Invalid clock id' });
+      const existing = clockWithSlots(db, id);
+      if (!existing) return reply.code(404).send({ error: 'Clock not found' });
+      const copyName = `${existing.name} copy`.slice(0, 100);
+      const result = validateClockInput({
+        name: copyName,
+        description: existing.description,
+        slots: existing.slots.map((slot) => ({
+          label: slot.label,
+          genres: slot.genres,
+          tiers: slot.tiers,
+          minEnergy: slot.minEnergy,
+          maxEnergy: slot.maxEnergy,
+          weight: slot.weight
+        }))
+      }, null);
+      if (result.error) return reply.code(400).send({ error: result.error });
+      const clock = saveClock(db, result.values, null, Date.now());
+      return reply.code(201).send({ clock });
+    });
+
     admin.get('/api/admin/rotation', async (_req, reply) => {
       reply.header('Cache-Control', 'no-store');
-      const rows = db.prepare('SELECT * FROM rotation_blocks ORDER BY priority DESC, id ASC').all();
+      const rows = db.prepare(`
+        SELECT rb.*, c.name AS clock_name
+          FROM rotation_blocks rb
+          LEFT JOIN clocks c ON c.id = rb.clock_id
+         ORDER BY rb.priority DESC, rb.id ASC
+      `).all();
       return { blocks: rows.map(serializeRotationBlock), timezone: config.stationTimeZone };
     });
 
@@ -294,16 +428,19 @@ export function registerAdminRoutes(app, { db, config, scheduler, relay }) {
       if (result.error) return reply.code(400).send({ error: result.error });
       const now = Date.now();
       const v = result.values;
+      if (v.clock_id && !db.prepare('SELECT 1 AS ok FROM clocks WHERE id = ?').get(v.clock_id)) {
+        return reply.code(400).send({ error: 'Selected clock does not exist' });
+      }
       const info = db.prepare(`
         INSERT INTO rotation_blocks
           (name, start_minute, end_minute, days_of_week, genres_json, min_energy, max_energy,
-           priority, weight, artist_separation_minutes, track_gap_minutes, enabled, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           priority, weight, artist_separation_minutes, track_gap_minutes, clock_id, enabled, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         v.name, v.start_minute, v.end_minute, v.days_of_week, v.genres_json, v.min_energy, v.max_energy,
-        v.priority, v.weight, v.artist_separation_minutes, v.track_gap_minutes, v.enabled, now, now
+        v.priority, v.weight, v.artist_separation_minutes, v.track_gap_minutes, v.clock_id, v.enabled, now, now
       );
-      const row = db.prepare('SELECT * FROM rotation_blocks WHERE id = ?').get(Number(info.lastInsertRowid));
+      const row = rotationBlockById(db, Number(info.lastInsertRowid));
       try {
         scheduler.rebuildQueue(now);
       } catch (err) {
@@ -320,17 +457,20 @@ export function registerAdminRoutes(app, { db, config, scheduler, relay }) {
       const result = validateRotationInput(req.body || {}, existing);
       if (result.error) return reply.code(400).send({ error: result.error });
       const v = result.values;
+      if (v.clock_id && !db.prepare('SELECT 1 AS ok FROM clocks WHERE id = ?').get(v.clock_id)) {
+        return reply.code(400).send({ error: 'Selected clock does not exist' });
+      }
       db.prepare(`
         UPDATE rotation_blocks
            SET name = ?, start_minute = ?, end_minute = ?, days_of_week = ?, genres_json = ?,
                min_energy = ?, max_energy = ?, priority = ?, weight = ?,
-               artist_separation_minutes = ?, track_gap_minutes = ?, enabled = ?, updated_at = ?
+               artist_separation_minutes = ?, track_gap_minutes = ?, clock_id = ?, enabled = ?, updated_at = ?
          WHERE id = ?
       `).run(
         v.name, v.start_minute, v.end_minute, v.days_of_week, v.genres_json, v.min_energy, v.max_energy,
-        v.priority, v.weight, v.artist_separation_minutes, v.track_gap_minutes, v.enabled, Date.now(), id
+        v.priority, v.weight, v.artist_separation_minutes, v.track_gap_minutes, v.clock_id, v.enabled, Date.now(), id
       );
-      const row = db.prepare('SELECT * FROM rotation_blocks WHERE id = ?').get(id);
+      const row = rotationBlockById(db, id);
       try {
         scheduler.rebuildQueue(Date.now());
       } catch (err) {

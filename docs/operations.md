@@ -35,6 +35,22 @@ Uploads are parsed with `music-metadata`; files whose duration cannot be determi
 
 Deleting a track removes its future scheduled rows and its audio file. A track that has been served to Liquidsoap but has not yet reported playback is protected from deletion and returns `409`.
 
+## Clocks
+
+A clock is a reusable, ordered sequence of **music** slots. Each slot can define:
+
+- a display label shown in the queue
+- a genre allow-list
+- a tier allow-list (`Power`, `Heavy`, `Medium`, `Light`, `Specialty`, `Recurrent`)
+- minimum and maximum energy
+- a selection weight multiplier
+
+Assign a clock to a rotation block to make the scheduler repeat its slots in order for that block. The block's own genres and energy range still apply first; clock slots narrow that eligible pool further. When a slot has no matching tracks, the scheduler falls back to the block pool, records the row with `slot_fallback=1`, and shows **(fallback)** in the queue view. Slot order is preserved across protected queue rebuilds.
+
+A clock can be edited, duplicated, or deleted in the admin **Clocks** tab. Deleting a clock leaves its blocks connected to free rotation rather than deleting the blocks.
+
+Clocks currently contain music slots only. Shared schedules/templates that group multiple blocks and non-music slot types are future work.
+
 ## Rotation and scheduling
 
 Each enabled rotation block defines:
@@ -45,11 +61,14 @@ Each enabled rotation block defines:
 - optional energy range
 - priority; higher priority wins for overlapping blocks
 - block weight and per-track rotation weights
+- optional clock assignment; without a clock, the block uses free rotation across its eligible track pool
 
 The scheduler works in the station timezone (`TZ`, default `UTC`) and maintains a four-hour horizon. It runs every 30 minutes, only one tick at a time, and defers the initial tick until after the HTTP server starts listening.
 
 Queue safety rules:
 
+- Clock slots run in order and persist their slot index and label on scheduled rows.
+- Each slot narrows the block pool by genre, tier, energy, or weight; if no track matches, the block pool is used and the fallback is marked.
 - Each track is selected with weighted rotation.
 - The immediate previous track is avoided whenever alternatives exist.
 - Artist separation and per-track gap are relaxed progressively if the eligible pool is too small.

@@ -111,6 +111,67 @@ export const MIGRATIONS = [
       );
       CREATE INDEX idx_live_events_occurred ON live_events(occurred_at);
     `
+  },
+  {
+    version: 2,
+    name: 'clocks',
+    sql: `
+      CREATE TABLE clocks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        description TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE clock_slots (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        clock_id INTEGER NOT NULL REFERENCES clocks(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        slot_type TEXT NOT NULL DEFAULT 'music',
+        label TEXT NOT NULL,
+        params_json TEXT NOT NULL DEFAULT '{}',
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        UNIQUE(clock_id, position)
+      );
+      CREATE INDEX idx_clock_slots_clock ON clock_slots(clock_id, position);
+
+      ALTER TABLE rotation_blocks
+        ADD COLUMN clock_id INTEGER REFERENCES clocks(id) ON DELETE SET NULL;
+      CREATE INDEX idx_rotation_blocks_clock ON rotation_blocks(clock_id);
+
+      ALTER TABLE schedule_runs ADD COLUMN clock_id INTEGER REFERENCES clocks(id) ON DELETE SET NULL;
+      ALTER TABLE schedule_runs ADD COLUMN clock_slot_id INTEGER REFERENCES clock_slots(id) ON DELETE SET NULL;
+      ALTER TABLE schedule_runs ADD COLUMN clock_slot_index INTEGER;
+      ALTER TABLE schedule_runs ADD COLUMN slot_label TEXT;
+      ALTER TABLE schedule_runs ADD COLUMN slot_fallback INTEGER NOT NULL DEFAULT 0;
+      CREATE INDEX idx_schedule_clock ON schedule_runs(clock_id, clock_slot_id);
+
+      INSERT INTO clocks (name, description, created_at, updated_at)
+      VALUES (
+        'Continuous Music',
+        'Default clock: one unconstrained music slot.',
+        CAST(strftime('%s', 'now') AS INTEGER) * 1000,
+        CAST(strftime('%s', 'now') AS INTEGER) * 1000
+      );
+
+      INSERT INTO clock_slots
+        (clock_id, position, slot_type, label, params_json, created_at, updated_at)
+      VALUES (
+        (SELECT id FROM clocks ORDER BY id LIMIT 1),
+        0,
+        'music',
+        'Any track',
+        '{}',
+        CAST(strftime('%s', 'now') AS INTEGER) * 1000,
+        CAST(strftime('%s', 'now') AS INTEGER) * 1000
+      );
+
+      UPDATE rotation_blocks
+         SET clock_id = (SELECT id FROM clocks ORDER BY id LIMIT 1)
+       WHERE clock_id IS NULL;
+    `
   }
 ];
 

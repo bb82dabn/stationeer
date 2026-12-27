@@ -119,16 +119,48 @@ export function createScheduler({ db, config, logger = null, rng = Math.random, 
   const getTracks = db.prepare('SELECT * FROM tracks WHERE active = 1 ORDER BY id ASC');
   const insertSchedule = db.prepare(`
     INSERT INTO schedule_runs
-      (channel_id, block_id, track_id, slot_type, scheduled_start, scheduled_end, created_at)
-    VALUES (?, ?, ?, 'music', ?, ?, ?)
+      (channel_id, block_id, track_id, slot_type, scheduled_start, scheduled_end,
+       clock_id, clock_slot_id, clock_slot_index, slot_label, slot_fallback, created_at)
+    VALUES (?, ?, ?, 'music', ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
+  function parseClockSlots(clockId) {
+    const rows = db.prepare('SELECT * FROM clock_slots WHERE clock_id = ? ORDER BY position ASC, id ASC').all(clockId);
+    return rows.map((row) => {
+      let params = {};
+      try {
+        params = JSON.parse(row.params_json || '{}') || {};
+      } catch {}
+      return {
+        id: row.id,
+        clockId: row.clock_id,
+        position: row.position,
+        type: row.slot_type,
+        label: row.label,
+        genres: (Array.isArray(params.genres) ? params.genres : []).map((genre) => String(genre).trim().toLowerCase()).filter(Boolean),
+        tiers: (Array.isArray(params.tiers) ? params.tiers : []).map((tier) => String(tier).trim().toLowerCase()).filter(Boolean),
+        minEnergy: params.minEnergy ?? null,
+        maxEnergy: params.maxEnergy ?? null,
+        weight: Number.isFinite(Number(params.weight)) ? Number(params.weight) : 1
+      };
+    });
+  }
+
   function loadBlocks() {
-    return getBlocks.all().map((block) => ({
-      ...block,
-      days: parseDays(block.days_of_week),
-      genres: parseGenres(block.genres_json)
-    }));
+    const clocks = new Map();
+    return getBlocks.all().map((block) => {
+      let slots = [];
+      if (block.clock_id) {
+        if (!clocks.has(block.clock_id)) clocks.set(block.clock_id, parseClockSlots(block.clock_id));
+        slots = clocks.get(block.clock_id);
+      }
+      return {
+        ...block,
+        days: parseDays(block.days_of_week),
+        genres: parseGenres(block.genres_json),
+        slots
+      };
+    });
   }
 
   function activeBlockAt(blocks, timestampMs) {
@@ -194,7 +226,16 @@ export function createScheduler({ db, config, logger = null, rng = Math.random, 
     for (const row of scheduled) note(row.track_id, row.artist, row.scheduled_start);
 
     const last = scheduled[0] || null;
-    return { lastTrackAt, lastArtistAt, lastTrackId: last?.track_id ?? null };
+    const tail = db.prepare(`
+      SELECT block_id, clock_id, clock_slot_index, scheduled_end
+        FROM schedule_runs
+       WHERE channel_id = ?
+         AND skipped_at IS NULL
+         AND scheduled_end <= ?
+       ORDER BY scheduled_end DESC, id DESC
+       LIMIT 1
+    `).get(channelId, startAt) || null;
+    return { lastTrackAt, lastArtistAt, lastTrackId: last?.track_id ?? null, tail };
   }
 
   function candidateAllowed(track, level, context) {
@@ -209,29 +250,69 @@ export function createScheduler({ db, config, logger = null, rng = Math.random, 
     return true;
   }
 
-  function pickTrack(block, pool, cursor, history, lastTrackId) {
+  function trackMatchesBlock(block, track) {
     const genreSet = new Set(block.genres || []);
-    const filtered = pool.filter((track) => {
-      if (genreSet.size && !genreSet.has(normalizeGenre(track.genre))) return false;
-      if (block.min_energy !== null && block.min_energy !== undefined && Number(track.energy) < Number(block.min_energy)) return false;
-      if (block.max_energy !== null && block.max_energy !== undefined && Number(track.energy) > Number(block.max_energy)) return false;
-      return true;
-    });
-    if (!filtered.length) return null;
+    if (genreSet.size && !genreSet.has(normalizeGenre(track.genre))) return false;
+    const hasEnergy = track.energy !== null && track.energy !== undefined && Number.isFinite(Number(track.energy));
+    if (block.min_energy !== null && block.min_energy !== undefined) {
+      if (!hasEnergy || Number(track.energy) < Number(block.min_energy)) return false;
+    }
+    if (block.max_energy !== null && block.max_energy !== undefined) {
+      if (!hasEnergy || Number(track.energy) > Number(block.max_energy)) return false;
+    }
+    return true;
+  }
 
+  function trackMatchesSlot(slot, track) {
+    if (!slot) return true;
+    if (slot.genres?.length) {
+      if (!slot.genres.includes(normalizeGenre(track.genre))) return false;
+    }
+    if (slot.tiers?.length) {
+      if (!slot.tiers.includes(String(track.tier || '').trim().toLowerCase())) return false;
+    }
+    const hasEnergy = track.energy !== null && track.energy !== undefined && Number.isFinite(Number(track.energy));
+    if (slot.minEnergy !== null && slot.minEnergy !== undefined) {
+      if (!hasEnergy || Number(track.energy) < Number(slot.minEnergy)) return false;
+    }
+    if (slot.maxEnergy !== null && slot.maxEnergy !== undefined) {
+      if (!hasEnergy || Number(track.energy) > Number(slot.maxEnergy)) return false;
+    }
+    return true;
+  }
+
+  function pickFromPool(block, candidates, cursor, history, lastTrackId, weightMultiplier = 1) {
+    if (!candidates.length) return null;
     const context = {
       cursor,
       block,
       lastTrackId,
       lastTrackAt: history.lastTrackAt,
       lastArtistAt: history.lastArtistAt,
-      poolSize: filtered.length
+      poolSize: candidates.length
     };
     for (let level = 0; level <= 3; level++) {
-      const candidates = filtered.filter((track) => candidateAllowed(track, level, context));
-      if (candidates.length) return weightedPick(candidates, (track) => track.rotation_weight, rng);
+      const allowed = candidates.filter((track) => candidateAllowed(track, level, context));
+      if (allowed.length) {
+        return weightedPick(allowed, (track) => (Number(track.rotation_weight) || 1) * weightMultiplier, rng);
+      }
     }
     return null;
+  }
+
+  function pickTrack(block, pool, cursor, history, lastTrackId, slot = null) {
+    const base = pool.filter((track) => trackMatchesBlock(block, track));
+    if (!base.length) return { track: null, fallback: false };
+    if (!slot) {
+      return { track: pickFromPool(block, base, cursor, history, lastTrackId), fallback: false };
+    }
+    const slotMatches = base.filter((track) => trackMatchesSlot(slot, track));
+    if (slotMatches.length) {
+      const selected = pickFromPool(block, slotMatches, cursor, history, lastTrackId, slot.weight || 1);
+      if (selected) return { track: selected, fallback: false };
+    }
+    const selected = pickFromPool(block, base, cursor, history, lastTrackId);
+    return { track: selected, fallback: Boolean(selected) };
   }
 
   function generateHorizonRows(startAt, horizonEnd, createdAt) {
@@ -246,27 +327,76 @@ export function createScheduler({ db, config, logger = null, rng = Math.random, 
     let iterations = 0;
     let lastBlockId = null;
     let lastTrackId = history.lastTrackId;
+    let previousBlockId = null;
+    let previousClockId = null;
+    let previousEnd = null;
+    let nextSlotIndex = 0;
+
+    const tail = history.tail;
+    if (tail && Number(tail.scheduled_end) === startAt) {
+      previousBlockId = tail.block_id ?? null;
+      previousClockId = tail.clock_id ?? null;
+      previousEnd = Number(tail.scheduled_end);
+      nextSlotIndex = Number.isInteger(tail.clock_slot_index) ? tail.clock_slot_index + 1 : 0;
+    }
+
+    const resetSequence = () => {
+      previousBlockId = null;
+      previousClockId = null;
+      previousEnd = null;
+      nextSlotIndex = 0;
+    };
 
     while (cursor < horizonEnd && iterations < 10_000) {
       iterations += 1;
       const block = activeBlockAt(blocks, cursor);
       if (!block) {
+        resetSequence();
         cursor += 60_000;
         continue;
       }
-      const track = pickTrack(block, pool, cursor, history, lastTrackId);
+
+      let slot = null;
+      let slotIndex = null;
+      if (block.slots.length) {
+        const contiguous = previousEnd === cursor
+          && Number(previousBlockId) === Number(block.id)
+          && Number(previousClockId ?? 0) === Number(block.clock_id ?? 0);
+        slotIndex = contiguous ? ((nextSlotIndex % block.slots.length) + block.slots.length) % block.slots.length : 0;
+        slot = block.slots[slotIndex] || null;
+      }
+
+      const picked = pickTrack(block, pool, cursor, history, lastTrackId, slot);
+      const track = picked.track;
       if (!track) {
+        resetSequence();
         cursor += 300_000;
         continue;
       }
       const durationSeconds = Math.max(1, Number(track.duration_seconds) || 180);
       const end = cursor + Math.round(durationSeconds * 1000);
-      insertSchedule.run(channelId, block.id, track.id, cursor, end, createdAt);
+      insertSchedule.run(
+        channelId,
+        block.id,
+        track.id,
+        cursor,
+        end,
+        block.clock_id ?? null,
+        slot?.id ?? null,
+        slotIndex,
+        slot?.label ?? null,
+        picked.fallback ? 1 : 0,
+        createdAt
+      );
       generated += 1;
       lastTrackId = track.id;
       lastBlockId = block.id;
       history.lastTrackAt.set(Number(track.id), cursor);
       history.lastArtistAt.set(normalizeGenre(track.artist), cursor);
+      previousBlockId = block.id;
+      previousClockId = block.clock_id ?? null;
+      previousEnd = end;
+      nextSlotIndex = block.slots.length && slotIndex !== null ? (slotIndex + 1) % block.slots.length : 0;
       cursor = end;
     }
 
@@ -470,11 +600,13 @@ export function createScheduler({ db, config, logger = null, rng = Math.random, 
     return db.prepare(`
       SELECT sr.id, sr.block_id, sr.track_id, sr.scheduled_start, sr.scheduled_end,
              sr.served_at, sr.played_at, sr.skipped_at, sr.skip_reason,
+             sr.clock_id, sr.clock_slot_id, sr.clock_slot_index, sr.slot_label, sr.slot_fallback,
              t.title, t.artist, t.duration_seconds, t.filename,
-             b.name AS block_name
+             b.name AS block_name, c.name AS clock_name
         FROM schedule_runs sr
         JOIN tracks t ON t.id = sr.track_id
         LEFT JOIN rotation_blocks b ON b.id = sr.block_id
+        LEFT JOIN clocks c ON c.id = sr.clock_id
        WHERE sr.channel_id = ?
          AND sr.played_at IS NULL
          AND sr.skipped_at IS NULL

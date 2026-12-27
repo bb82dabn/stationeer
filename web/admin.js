@@ -9,6 +9,7 @@
     station: null,
     tracks: [],
     blocks: [],
+    clocks: [],
     statusTimer: null,
     activeTab: 'library'
   };
@@ -263,9 +264,197 @@
     return [...$('rotation-days').querySelectorAll('input[type="checkbox"]:checked')].map((input) => Number(input.value));
   }
 
+  function clockSlotSummary(slot) {
+    const genres = slot.genres?.length ? slot.genres.join(', ') : 'all genres';
+    const tiers = slot.tiers?.length ? slot.tiers.join('/') : 'all tiers';
+    const energy = slot.minEnergy !== null || slot.maxEnergy !== null
+      ? `, energy ${slot.minEnergy ?? 'any'}–${slot.maxEnergy ?? 'any'}`
+      : '';
+    return `${slot.label}: ${genres}, ${tiers}${energy}`;
+  }
+
+  function renderClocks() {
+    const body = $('clocks-body');
+    body.replaceChildren();
+    if (!state.clocks.length) {
+      body.appendChild(emptyRow(5, 'No clocks yet. Add a clock to build a multi-slot format, or use free rotation on a block.'));
+      return;
+    }
+    for (const clock of state.clocks) {
+      const tr = document.createElement('tr');
+      tr.appendChild(cell(clock.name));
+      tr.appendChild(cell(clock.description || '—'));
+      const slotsCell = document.createElement('td');
+      const summary = document.createElement('div');
+      summary.className = 'slot-summary';
+      for (const slot of clock.slots) {
+        const line = document.createElement('div');
+        line.textContent = clockSlotSummary(slot);
+        summary.appendChild(line);
+      }
+      slotsCell.appendChild(summary);
+      tr.appendChild(slotsCell);
+      tr.appendChild(cell(formatDate(clock.updatedAt)));
+      const actions = document.createElement('td');
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.appendChild(button('Edit', 'btn-small btn-quiet', () => editClock(clock)));
+      row.appendChild(button('Duplicate', 'btn-small btn-quiet', () => duplicateClock(clock)));
+      row.appendChild(button('Delete', 'btn-small btn-danger', () => deleteClock(clock)));
+      actions.appendChild(row);
+      tr.appendChild(actions);
+      body.appendChild(tr);
+    }
+  }
+
+  async function loadClocks() {
+    const data = await api('/api/admin/clocks');
+    state.clocks = data.clocks || [];
+    renderClocks();
+    populateRotationClockOptions();
+  }
+
+  function updateClockSlotNumbers() {
+    [...$('clock-slots').querySelectorAll('.clock-slot')].forEach((element, index) => {
+      const number = element.querySelector('.slot-number');
+      if (number) number.textContent = `Slot ${index + 1}`;
+    });
+  }
+
+  function moveClockSlot(root, direction) {
+    const container = $('clock-slots');
+    const children = [...container.children];
+    const index = children.indexOf(root);
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= children.length) return;
+    if (direction < 0) container.insertBefore(root, children[targetIndex]);
+    else container.insertBefore(root, children[targetIndex].nextSibling);
+    updateClockSlotNumbers();
+  }
+
+  function removeClockSlot(root) {
+    const container = $('clock-slots');
+    if (container.children.length <= 1) {
+      toast('A clock needs at least one slot.', 'error');
+      return;
+    }
+    root.remove();
+    updateClockSlotNumbers();
+  }
+
+  function addClockSlot(slot = {}) {
+    const fragment = $('clock-slot-template').content.cloneNode(true);
+    const root = fragment.querySelector('.clock-slot');
+    root.querySelector('.slot-label').value = slot.label || '';
+    root.querySelector('.slot-genres').value = Array.isArray(slot.genres) ? slot.genres.join(', ') : '';
+    root.querySelector('.slot-tiers').value = Array.isArray(slot.tiers) ? slot.tiers.join(', ') : '';
+    root.querySelector('.slot-min-energy').value = slot.minEnergy ?? '';
+    root.querySelector('.slot-max-energy').value = slot.maxEnergy ?? '';
+    root.querySelector('.slot-weight').value = slot.weight ?? 1;
+    root.querySelector('.slot-up').addEventListener('click', () => moveClockSlot(root, -1));
+    root.querySelector('.slot-down').addEventListener('click', () => moveClockSlot(root, 1));
+    root.querySelector('.slot-remove').addEventListener('click', () => removeClockSlot(root));
+    $('clock-slots').appendChild(fragment);
+    updateClockSlotNumbers();
+  }
+
+  function resetClockForm() {
+    $('clock-id').value = '';
+    $('clock-name').value = 'New clock';
+    $('clock-description').value = '';
+    $('clock-slots').replaceChildren();
+    addClockSlot({ label: 'Any track', weight: 1 });
+    $('clock-form-title').textContent = 'Add clock';
+    $('clock-submit').textContent = 'Add clock';
+    $('clock-cancel').classList.add('hidden');
+  }
+
+  function editClock(clock) {
+    $('clock-id').value = String(clock.id);
+    $('clock-name').value = clock.name;
+    $('clock-description').value = clock.description || '';
+    $('clock-slots').replaceChildren();
+    for (const slot of clock.slots.length ? clock.slots : [{ label: 'Any track' }]) addClockSlot(slot);
+    $('clock-form-title').textContent = 'Edit clock';
+    $('clock-submit').textContent = 'Save clock';
+    $('clock-cancel').classList.remove('hidden');
+    $('clock-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function collectClockSlots() {
+    return [...$('clock-slots').querySelectorAll('.clock-slot')].map((root) => ({
+      label: root.querySelector('.slot-label').value.trim(),
+      genres: root.querySelector('.slot-genres').value.split(',').map((value) => value.trim()).filter(Boolean),
+      tiers: root.querySelector('.slot-tiers').value.split(',').map((value) => value.trim()).filter(Boolean),
+      minEnergy: optionalNumber(root.querySelector('.slot-min-energy').value),
+      maxEnergy: optionalNumber(root.querySelector('.slot-max-energy').value),
+      weight: Number(root.querySelector('.slot-weight').value)
+    }));
+  }
+
+  async function saveClock(event) {
+    event.preventDefault();
+    const id = $('clock-id').value;
+    const payload = {
+      name: $('clock-name').value,
+      description: $('clock-description').value,
+      slots: collectClockSlots()
+    };
+    try {
+      if (id) await api(`/api/admin/clocks/${Number(id)}`, { method: 'PATCH', body: payload });
+      else await api('/api/admin/clocks', { method: 'POST', body: payload });
+      toast(id ? 'Clock saved and affected queue rows regenerated.' : 'Clock added.');
+      resetClockForm();
+      await loadClocks();
+      await Promise.all([loadRotation(), loadQueue(), refreshStatus()]);
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
+  }
+
+  async function duplicateClock(clock) {
+    try {
+      await api(`/api/admin/clocks/${clock.id}/duplicate`, { method: 'POST' });
+      toast(`Created a copy of "${clock.name}".`);
+      await loadClocks();
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
+  }
+
+  async function deleteClock(clock) {
+    if (!window.confirm(`Delete clock "${clock.name}"? Blocks using it will fall back to free rotation.`)) return;
+    try {
+      await api(`/api/admin/clocks/${clock.id}`, { method: 'DELETE' });
+      toast('Clock deleted.');
+      await loadClocks();
+      await Promise.all([loadRotation(), loadQueue(), refreshStatus()]);
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
+  }
+
+  function populateRotationClockOptions(preferred) {
+    const select = $('rotation-clock');
+    const current = preferred !== undefined ? String(preferred ?? '') : select.value;
+    select.replaceChildren();
+    const none = document.createElement('option');
+    none.value = '';
+    none.textContent = 'No clock (free rotation)';
+    select.appendChild(none);
+    for (const clock of state.clocks) {
+      const option = document.createElement('option');
+      option.value = String(clock.id);
+      option.textContent = clock.name;
+      select.appendChild(option);
+    }
+    select.value = [...select.options].some((option) => option.value === current) ? current : '';
+  }
+
   function resetRotationForm() {
     $('rotation-id').value = '';
     $('rotation-name').value = 'New block';
+    populateRotationClockOptions('');
     $('rotation-start').value = '0';
     $('rotation-end').value = '1440';
     $('rotation-genres').value = '';
@@ -286,12 +475,13 @@
     const body = $('rotation-body');
     body.replaceChildren();
     if (!state.blocks.length) {
-      body.appendChild(emptyRow(8, 'No rotation blocks. The station will remain silent until one is enabled.'));
+      body.appendChild(emptyRow(9, 'No rotation blocks. The station will remain silent until one is enabled.'));
       return;
     }
     for (const block of state.blocks) {
       const tr = document.createElement('tr');
       tr.appendChild(cell(block.name));
+      tr.appendChild(cell(block.clockName || 'No clock'));
       tr.appendChild(cell(`${formatMinutes(block.startMinute)}–${block.endMinute === 1440 ? '24:00' : formatMinutes(block.endMinute)}`, 'mono'));
       tr.appendChild(cell(block.days.map((day) => DAY_NAMES[day]).join(', ')));
       tr.appendChild(cell(block.genres.length ? block.genres.join(', ') : 'All genres'));
@@ -321,6 +511,7 @@
   function editRotation(block) {
     $('rotation-id').value = String(block.id);
     $('rotation-name').value = block.name;
+    populateRotationClockOptions(block.clockId || '');
     $('rotation-start').value = String(block.startMinute);
     $('rotation-end').value = String(block.endMinute);
     $('rotation-genres').value = block.genres.join(', ');
@@ -357,6 +548,7 @@
       weight: Number($('rotation-weight').value),
       artist_separation_minutes: Number($('rotation-artist-gap').value),
       track_gap_minutes: Number($('rotation-track-gap').value),
+      clock_id: $('rotation-clock').value ? Number($('rotation-clock').value) : null,
       days: selectedRotationDays(),
       enabled: $('rotation-enabled').checked
     };
@@ -386,7 +578,7 @@
     const body = $('queue-body');
     body.replaceChildren();
     if (!rows.length) {
-      body.appendChild(emptyRow(5, 'The queue is empty. Upload tracks, enable a rotation block, and rebuild the queue.'));
+      body.appendChild(emptyRow(6, 'The queue is empty. Upload tracks, enable a rotation block, and rebuild the queue.'));
       return;
     }
     for (const row of rows) {
@@ -394,6 +586,10 @@
       tr.appendChild(cell(formatDate(row.scheduledStart)));
       tr.appendChild(cell(`${row.title} — ${row.artist}`));
       tr.appendChild(cell(row.blockName || '—'));
+      const slotText = row.slotLabel
+        ? `${row.clockName ? `${row.clockName}: ` : ''}${row.slotLabel}${row.slotFallback ? ' (fallback)' : ''}`
+        : '—';
+      tr.appendChild(cell(slotText));
       tr.appendChild(cell(formatDuration(row.durationSeconds)));
       const statusCell = document.createElement('td');
       statusCell.appendChild(badge(row.servedAt ? 'Served to playout' : 'Scheduled', row.servedAt ? 'good' : ''));
@@ -489,7 +685,8 @@
   }
 
   async function loadAll() {
-    await Promise.all([refreshStatus(), loadTracks(), loadRotation(), loadQueue(), loadPlays(), loadStation()]);
+    await Promise.all([refreshStatus(), loadTracks(), loadClocks(), loadQueue(), loadPlays(), loadStation()]);
+    await loadRotation();
   }
 
   function selectTab(name) {
@@ -497,8 +694,14 @@
     for (const tab of document.querySelectorAll('.tab')) {
       tab.classList.toggle('is-active', tab.dataset.tab === name);
     }
-    for (const panelName of ['library', 'rotation', 'queue', 'station']) {
+    for (const panelName of ['library', 'clocks', 'rotation', 'queue', 'station']) {
       $(`tab-${panelName}`).classList.toggle('hidden', panelName !== name);
+    }
+    if (name === 'clocks') {
+      loadClocks().catch((err) => toast(errorText(err), 'error'));
+    }
+    if (name === 'rotation') {
+      loadClocks().then(loadRotation).catch((err) => toast(errorText(err), 'error'));
     }
     if (name === 'queue') {
       loadQueue().catch((err) => toast(errorText(err), 'error'));
@@ -561,6 +764,7 @@
       } catch {}
       resetAuth();
       resetRotationForm();
+      resetClockForm();
       showView('login');
       toast('Signed out.');
     });
@@ -573,6 +777,11 @@
     $('tracks-refresh').addEventListener('click', () => loadTracks().catch((err) => toast(errorText(err), 'error')));
     $('track-edit-form').addEventListener('submit', saveTrackEdit);
     $('track-dialog-cancel').addEventListener('click', () => $('track-dialog').close());
+
+    $('clock-form').addEventListener('submit', saveClock);
+    $('clock-add-slot').addEventListener('click', () => addClockSlot({ label: '', weight: 1 }));
+    $('clock-cancel').addEventListener('click', resetClockForm);
+    $('clocks-refresh').addEventListener('click', () => loadClocks().catch((err) => toast(errorText(err), 'error')));
 
     $('rotation-form').addEventListener('submit', saveRotation);
     $('rotation-cancel').addEventListener('click', resetRotationForm);
@@ -600,6 +809,7 @@
 
   async function init() {
     populateTimeSelects();
+    resetClockForm();
     resetRotationForm();
     bindEvents();
     try {

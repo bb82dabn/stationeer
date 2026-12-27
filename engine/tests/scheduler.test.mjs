@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import {
   createSchedulerFixture,
   insertAlwaysOnBlock,
+  insertClock,
   insertTrack
 } from './helpers.mjs';
 import { buildAnnotation, escapeAnnotation, isBlockActive } from '../src/scheduler/index.js';
@@ -139,6 +140,80 @@ test('empty libraries do not create queue rows', (t) => {
   assert.equal(result.generated, 0);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM schedule_runs').get().n, 0);
   assert.equal(scheduler.nextTrack(NOW), null);
+});
+
+test('clock slots repeat in order and narrow track selection by tier', (t) => {
+  const { config, db, scheduler } = createSchedulerFixture(t);
+  const clock = insertClock(db, {
+    name: 'Power and Light',
+    slots: [
+      { label: 'Power Slot', tiers: ['Power'], weight: 1 },
+      { label: 'Light Slot', tiers: ['Light'], weight: 1 }
+    ]
+  });
+  insertAlwaysOnBlock(db, { clock_id: clock.id });
+  const power = insertTrack(db, config.uploadDir, { title: 'Power Track', artist: 'Power Artist', duration: 60, tier: 'Power' });
+  const light = insertTrack(db, config.uploadDir, { title: 'Light Track', artist: 'Light Artist', duration: 60, tier: 'Light' });
+
+  scheduler.rebuildQueue(NOW);
+  const rows = db.prepare('SELECT * FROM schedule_runs ORDER BY scheduled_start ASC, id ASC').all();
+  assert.ok(rows.length > 10);
+  for (let i = 0; i < 10; i++) {
+    assert.equal(rows[i].clock_id, clock.id);
+    assert.equal(rows[i].clock_slot_index, i % 2);
+    assert.equal(rows[i].slot_label, i % 2 === 0 ? 'Power Slot' : 'Light Slot');
+    assert.equal(rows[i].slot_fallback, 0);
+    assert.equal(rows[i].track_id, i % 2 === 0 ? power.id : light.id);
+  }
+});
+
+test('clock slot falls back to the block pool and marks the row when filters cannot match', (t) => {
+  const { config, db, scheduler } = createSchedulerFixture(t);
+  const clock = insertClock(db, {
+    name: 'Power Only',
+    slots: [{ label: 'Power Slot', tiers: ['Power'] }, { label: 'Second Slot', tiers: ['Power'] }]
+  });
+  insertAlwaysOnBlock(db, { clock_id: clock.id });
+  const light = insertTrack(db, config.uploadDir, { title: 'Light Track', artist: 'Light Artist', duration: 60, tier: 'Light' });
+
+  scheduler.rebuildQueue(NOW);
+  const rows = db.prepare('SELECT * FROM schedule_runs ORDER BY scheduled_start ASC, id ASC LIMIT 6').all();
+  assert.equal(rows.length, 6);
+  for (const row of rows) {
+    assert.equal(row.track_id, light.id);
+    assert.equal(row.slot_fallback, 1);
+    assert.equal(row.clock_id, clock.id);
+  }
+  assert.deepEqual(rows.slice(0, 4).map((row) => row.clock_slot_index), [0, 1, 0, 1]);
+});
+
+test('clock slot sequencing continues across protected queue rebuilds', (t) => {
+  const { config, db, scheduler } = createSchedulerFixture(t);
+  const clock = insertClock(db, {
+    name: 'Three Slot Clock',
+    slots: [
+      { label: 'Slot A', tiers: ['Power'] },
+      { label: 'Slot B', tiers: ['Heavy'] },
+      { label: 'Slot C', tiers: ['Light'] }
+    ]
+  });
+  insertAlwaysOnBlock(db, { clock_id: clock.id });
+  insertTrack(db, config.uploadDir, { title: 'Power Track', artist: 'Artist A', duration: 60, tier: 'Power' });
+  insertTrack(db, config.uploadDir, { title: 'Heavy Track', artist: 'Artist B', duration: 60, tier: 'Heavy' });
+  insertTrack(db, config.uploadDir, { title: 'Light Track', artist: 'Artist C', duration: 60, tier: 'Light' });
+
+  scheduler.rebuildQueue(NOW);
+  const before = db.prepare('SELECT * FROM schedule_runs ORDER BY scheduled_start ASC, id ASC').all();
+  const boundary = before.find((row) => row.scheduled_start === NOW + 8 * MINUTE);
+  assert.equal(boundary.clock_slot_index, 2);
+  assert.equal(boundary.slot_label, 'Slot C');
+
+  scheduler.rebuildQueue(NOW);
+  const replacement = db.prepare('SELECT * FROM schedule_runs WHERE scheduled_start = ? ORDER BY id DESC LIMIT 1').get(NOW + 8 * MINUTE);
+  assert.ok(replacement);
+  assert.notEqual(replacement.id, boundary.id);
+  assert.equal(replacement.clock_slot_index, 2);
+  assert.equal(replacement.slot_label, 'Slot C');
 });
 
 test('annotation escaping and overnight block windows follow station-local time', () => {

@@ -84,6 +84,7 @@
 
       <nav class="tabs" aria-label="Admin sections">
         <button class="tab is-active" type="button" data-tab="library">Library</button>
+        <button class="tab" type="button" data-tab="clocks">Clocks</button>
         <button class="tab" type="button" data-tab="rotation">Rotation</button>
         <button class="tab" type="button" data-tab="queue">Queue &amp; history</button>
         <button class="tab" type="button" data-tab="station">Station</button>
@@ -157,6 +158,52 @@
         </div>
       </section>
 
+      <section id="tab-clocks" class="tab-panel hidden">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Clocks</h2>
+              <p class="muted small">A clock is an ordered sequence of music slots. Assign a clock to a rotation block and the scheduler repeats its slots in order. If a slot cannot find a matching track, the scheduler falls back to the block’s full eligible pool and marks the row as a fallback.</p>
+            </div>
+            <button id="clocks-refresh" class="btn-quiet btn-small" type="button">Refresh</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Clock</th><th>Description</th><th>Slots in order</th><th>Updated</th><th>Actions</th></tr>
+              </thead>
+              <tbody id="clocks-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2 id="clock-form-title">Add clock</h2>
+              <p class="muted small">Slots run in order. Blank genres or tiers mean any. Energy filters require a track energy value.</p>
+            </div>
+            <button id="clock-add-slot" class="btn-quiet btn-small" type="button">Add slot</button>
+          </div>
+          <form id="clock-form" class="stack">
+            <input id="clock-id" type="hidden">
+            <div class="grid-2">
+              <label>Clock name
+                <input id="clock-name" type="text" required maxlength="100" value="New clock">
+              </label>
+              <label>Description
+                <input id="clock-description" type="text" maxlength="400" placeholder="Optional">
+              </label>
+            </div>
+            <div id="clock-slots" class="slot-list"></div>
+            <div class="row">
+              <button class="btn-primary" type="submit" id="clock-submit">Add clock</button>
+              <button class="btn-quiet hidden" type="button" id="clock-cancel">Cancel edit</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
       <section id="tab-rotation" class="tab-panel hidden">
         <div class="panel">
           <div class="panel-head">
@@ -168,7 +215,7 @@
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>Block</th><th>Window</th><th>Days</th><th>Genres</th><th>Priority</th><th>Weight</th><th>State</th><th>Actions</th></tr>
+                <tr><th>Block</th><th>Clock</th><th>Window</th><th>Days</th><th>Genres</th><th>Priority</th><th>Weight</th><th>State</th><th>Actions</th></tr>
               </thead>
               <tbody id="rotation-body"></tbody>
             </table>
@@ -182,6 +229,9 @@
             <div class="form-grid">
               <label>Block name
                 <input id="rotation-name" type="text" required maxlength="100" value="New block">
+              </label>
+              <label>Clock
+                <select id="rotation-clock"></select>
               </label>
               <label>Start time
                 <select id="rotation-start" required></select>
@@ -246,7 +296,7 @@
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Starts</th><th>Track</th><th>Block</th><th>Length</th><th>State</th></tr></thead>
+              <thead><tr><th>Starts</th><th>Track</th><th>Block</th><th>Clock slot</th><th>Length</th><th>State</th></tr></thead>
               <tbody id="queue-body"></tbody>
             </table>
           </div>
@@ -303,6 +353,39 @@
       </section>
     </div>
   </div>
+
+  <template id="clock-slot-template">
+    <div class="clock-slot">
+      <div class="slot-head">
+        <strong class="slot-number">Slot 1</strong>
+        <div class="row">
+          <button class="btn-small btn-quiet slot-up" type="button">Up</button>
+          <button class="btn-small btn-quiet slot-down" type="button">Down</button>
+          <button class="btn-small btn-danger slot-remove" type="button">Remove</button>
+        </div>
+      </div>
+      <div class="form-grid">
+        <label>Slot label
+          <input class="slot-label" type="text" required maxlength="80" placeholder="Power track">
+        </label>
+        <label>Genres
+          <input class="slot-genres" type="text" maxlength="500" placeholder="Blank = all genres">
+        </label>
+        <label>Tiers
+          <input class="slot-tiers" type="text" maxlength="300" placeholder="Power, Heavy, Medium">
+        </label>
+        <label>Minimum energy
+          <input class="slot-min-energy" type="number" min="1" max="100" step="1" placeholder="Any">
+        </label>
+        <label>Maximum energy
+          <input class="slot-max-energy" type="number" min="1" max="100" step="1" placeholder="Any">
+        </label>
+        <label>Slot weight
+          <input class="slot-weight" type="number" min="0.01" max="100" step="0.01" value="1">
+        </label>
+      </div>
+    </div>
+  </template>
 
   <dialog id="track-dialog" aria-labelledby="track-dialog-title">
     <form id="track-edit-form" class="stack">

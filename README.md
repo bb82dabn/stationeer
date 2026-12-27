@@ -6,20 +6,35 @@ Stationeer is a self-hosted internet radio engine. It takes an audio library thr
 
 It is not a hosted service, a music-licensing service, or a social network. You supply the server, the audio, the station identity, and the rights to broadcast that audio.
 
+## Screenshots
+
+Screenshots show the **Night Signal Radio** demo station running on Stationeer.
+
+![Stationeer public listener page](docs/screenshots/listener.png)
+
+| Library and upload | Clock editor |
+| --- | --- |
+| ![Stationeer library admin](docs/screenshots/admin-library.png) | ![Stationeer clock editor](docs/screenshots/admin-clocks.png) |
+
+| Queue and play history | Mobile listener |
+| --- | --- |
+| ![Stationeer queue and history](docs/screenshots/admin-queue.png) | <img src="docs/screenshots/listener-mobile.png" alt="Stationeer mobile listener" width="280"> |
+
 ## What works in this vertical slice
 
 - First-run setup with a generated one-time token and no default password
 - Administrator login, database-backed sessions, CSRF protection, and rate-limited authentication
 - Audio upload and metadata parsing for MP3, FLAC, M4A/AAC, OGG/Opus, and WAV
 - Track editing, activation, deletion, and private audio storage
-- Rotation blocks with time windows, weekdays, genre filters, energy filters, priorities, weights, and artist/track separation
-- A rolling scheduler that materializes a four-hour horizon, respects an eight-minute lead window, and never overwrites items already served to playout
+- Reusable clocks with ordered music slots, per-slot genre/tier/energy filters, slot weights, duplication, and automatic fallback marking
+- Rotation blocks with time windows, weekdays, genre filters, energy filters, priorities, weights, artist/track separation, and optional clock assignment
+- A rolling scheduler that materializes a four-hour horizon, repeats clock slots in order, respects an eight-minute lead window, and never overwrites items already served to playout
 - Liquidsoap playout through private Icecast with backend track-change reporting
 - Optional OBS/Harbor live input with priority over automation
 - A delayed public stream at `/stream-stable` with delayed now-playing metadata
 - Health and readiness endpoints, SQLite backups, and a draft admin/listener interface
 
-Advanced clocks and templates, submissions, artist accounts, charts, requests, voting, analytics, AI DJ, email, payments, Reddit ingestion, native apps, and Roku are intentionally not part of this first slice.
+Shared multi-block schedule templates, non-music clock slot types, submissions, artist accounts, charts, requests, voting, analytics, AI DJ, email, payments, Reddit ingestion, native apps, and Roku are intentionally not part of this slice.
 
 ## Requirements
 

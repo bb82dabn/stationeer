@@ -186,6 +186,9 @@ test('library upload creates metadata, rotation API validates, and internal play
   const queued = queueResponse.json().queue;
   assert.ok(queued.length > 20);
   assert.ok(queued.every((row) => row.title === 'Renamed Track'));
+  assert.equal(queued[0].clockName, 'Continuous Music');
+  assert.equal(queued[0].slotLabel, 'Any track');
+  assert.equal(queued[0].slotFallback, false);
   const firstStart = queued[0].scheduledStart;
   for (let i = 1; i < queued.length; i++) {
     assert.ok(queued[i].scheduledStart >= queued[i - 1].scheduledEnd - 1);

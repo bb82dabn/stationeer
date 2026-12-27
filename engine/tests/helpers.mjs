@@ -127,6 +127,28 @@ export function insertTrack(db, uploadDir, { title = 'Track', artist = 'Artist',
   return db.prepare('SELECT * FROM tracks WHERE id = ?').get(Number(info.lastInsertRowid));
 }
 
+export function insertClock(db, { name = 'Test Clock', description = '', slots = [{ label: 'Any track' }] } = {}) {
+  const now = Date.now();
+  const info = db.prepare('INSERT INTO clocks (name, description, created_at, updated_at) VALUES (?, ?, ?, ?)')
+    .run(name, description, now, now);
+  const clockId = Number(info.lastInsertRowid);
+  const insertSlot = db.prepare(`
+    INSERT INTO clock_slots (clock_id, position, slot_type, label, params_json, created_at, updated_at)
+    VALUES (?, ?, 'music', ?, ?, ?, ?)
+  `);
+  slots.forEach((slot, position) => {
+    const params = {
+      genres: slot.genres || [],
+      tiers: slot.tiers || [],
+      minEnergy: slot.minEnergy ?? null,
+      maxEnergy: slot.maxEnergy ?? null,
+      weight: slot.weight ?? 1
+    };
+    insertSlot.run(clockId, position, slot.label || `Slot ${position + 1}`, JSON.stringify(params), now, now);
+  });
+  return { id: clockId, name, slots: db.prepare('SELECT * FROM clock_slots WHERE clock_id = ? ORDER BY position').all(clockId) };
+}
+
 export function insertAlwaysOnBlock(db, overrides = {}) {
   const values = {
     name: 'Always On',
@@ -140,6 +162,7 @@ export function insertAlwaysOnBlock(db, overrides = {}) {
     weight: 1,
     artist_separation_minutes: 60,
     track_gap_minutes: 120,
+    clock_id: null,
     enabled: 1,
     ...overrides
   };
@@ -147,9 +170,9 @@ export function insertAlwaysOnBlock(db, overrides = {}) {
   const info = db.prepare(`
     INSERT INTO rotation_blocks
       (name, start_minute, end_minute, days_of_week, genres_json, min_energy, max_energy,
-       priority, weight, artist_separation_minutes, track_gap_minutes, enabled, created_at, updated_at)
+       priority, weight, artist_separation_minutes, track_gap_minutes, clock_id, enabled, created_at, updated_at)
     VALUES (@name, @start_minute, @end_minute, @days_of_week, @genres_json, @min_energy, @max_energy,
-            @priority, @weight, @artist_separation_minutes, @track_gap_minutes, @enabled, @created_at, @updated_at)
+            @priority, @weight, @artist_separation_minutes, @track_gap_minutes, @clock_id, @enabled, @created_at, @updated_at)
   `).run({ ...values, created_at: now, updated_at: now });
   return db.prepare('SELECT * FROM rotation_blocks WHERE id = ?').get(Number(info.lastInsertRowid));
 }

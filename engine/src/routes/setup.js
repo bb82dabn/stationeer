@@ -53,8 +53,11 @@ export function registerSetupRoutes(app, { db, config }) {
         db.prepare(`
           INSERT INTO rotation_blocks
             (name, start_minute, end_minute, days_of_week, genres_json, priority, weight,
-             artist_separation_minutes, track_gap_minutes, enabled, created_at, updated_at)
-          VALUES ('Always On', 0, 1440, '0,1,2,3,4,5,6', '[]', 0, 1, 60, 120, 1, ?, ?)
+             artist_separation_minutes, track_gap_minutes, clock_id, enabled, created_at, updated_at)
+          VALUES (
+            'Always On', 0, 1440, '0,1,2,3,4,5,6', '[]', 0, 1, 60, 120,
+            (SELECT id FROM clocks ORDER BY id LIMIT 1), 1, ?, ?
+          )
         `).run(now, now);
         return Number(info.lastInsertRowid);
       })();
