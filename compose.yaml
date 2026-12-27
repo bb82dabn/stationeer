@@ -1,0 +1,112 @@
+name: stationeer
+
+services:
+  icecast:
+    image: moul/icecast@sha256:b35cd6367327335b51b989c277e6feaff7cd61d65846ec7fee361c6eb1cea620
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - "cp /run/icecast/icecast.xml /etc/icecast2/icecast.xml && chown icecast2:icecast /etc/icecast2/icecast.xml && chmod 600 /etc/icecast2/icecast.xml && exec sudo -Eu icecast2 icecast2 -n -c /etc/icecast2/icecast.xml"
+    environment:
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ./data/private/icecast.xml:/run/icecast/icecast.xml:ro
+    expose:
+      - "8000"
+    networks:
+      - airchain
+
+  liquidsoap:
+    image: savonet/liquidsoap:v2.2.5
+    restart: unless-stopped
+    user: "${STATIONEER_UID:-1000}:${STATIONEER_GID:-1000}"
+    depends_on:
+      - icecast
+    volumes:
+      - ./liquidsoap/station.liq:/config/station.liq:ro
+      - ./data/uploads:/uploads:ro
+    environment:
+      ICECAST_SOURCE_PASSWORD: ${ICECAST_SOURCE_PASSWORD:?Run node scripts/init.mjs before docker compose up}
+      LIVE_PASSWORD: ${LIVE_PASSWORD:?Run node scripts/init.mjs before docker compose up}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?Run node scripts/init.mjs before docker compose up}
+      BACKEND_URL: http://stationeer:3000
+      ICECAST_HOST: icecast
+      ICECAST_PORT: "8000"
+      ICECAST_MOUNT: /stream
+      STATION_NAME: ${STATION_NAME:-My Station}
+      STATION_DESCRIPTION: ${STATION_DESCRIPTION:-Independent internet radio}
+      STATION_GENRE: ${STATION_GENRE:-Various}
+      PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-http://localhost:3738}
+      LIQUIDSOAP_HARBOR_PORT: "8005"
+      TZ: ${TZ:-UTC}
+    command: ["liquidsoap", "/config/station.liq"]
+    expose:
+      - "8005"
+    ports:
+      # Local OBS/live input only. Do not expose this port publicly without TLS.
+      - "127.0.0.1:${STATIONEER_LIVE_PORT:-8005}:8005"
+    networks:
+      - airchain
+      - control
+    security_opt:
+      - no-new-privileges:true
+
+  stationeer:
+    build:
+      context: .
+      dockerfile: engine/Dockerfile
+      args:
+        APP_BUILD_SHA: ${APP_BUILD_SHA:-dev}
+    restart: unless-stopped
+    init: true
+    user: "${STATIONEER_UID:-1000}:${STATIONEER_GID:-1000}"
+    depends_on:
+      - icecast
+      - liquidsoap
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOST: 0.0.0.0
+      APP_BUILD_SHA: ${APP_BUILD_SHA:-dev}
+      DATA_DIR: /data
+      DB_PATH: /data/stationeer.sqlite
+      UPLOAD_DIR: /data/uploads
+      BACKUP_DIR: /data/backups
+      WEB_DIR: /app/web
+      LIQUIDSOAP_UPLOAD_DIR: /uploads
+      ICECAST_URL: http://icecast:8000
+      ICECAST_MOUNT: /stream
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?Run node scripts/init.mjs before docker compose up}
+      SETUP_TOKEN: ${SETUP_TOKEN:?Run node scripts/init.mjs before docker compose up}
+      PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-http://localhost:3738}
+      STATION_NAME: ${STATION_NAME:-My Station}
+      STATION_DESCRIPTION: ${STATION_DESCRIPTION:-Independent internet radio}
+      STATION_GENRE: ${STATION_GENRE:-Various}
+      STATION_TIMEZONE: ${TZ:-UTC}
+      STABLE_STREAM_DELAY_SECONDS: ${STABLE_STREAM_DELAY_SECONDS:-30}
+      STABLE_METADATA_LAG_SECONDS: ${STABLE_METADATA_LAG_SECONDS:-5}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-200}
+    volumes:
+      - ./data:/data
+    ports:
+      - "127.0.0.1:${STATIONEER_PORT:-3738}:3000"
+    networks:
+      - airchain
+      - control
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  airchain:
+    driver: bridge
+  control:
+    driver: bridge
+    internal: true

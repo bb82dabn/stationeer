@@ -1,0 +1,243 @@
+export const TRACK_TIERS = ['Power', 'Heavy', 'Medium', 'Light', 'Specialty', 'Recurrent'];
+
+function text(value, max, { required = false } = {}) {
+  const result = String(value ?? '').trim();
+  if (required && !result) return { error: 'This field is required' };
+  if (result.length > max) return { error: `Must be ${max} characters or fewer` };
+  return { value: result };
+}
+
+function integer(value, min, max, label) {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < min || n > max) return { error: `${label} must be an integer from ${min} to ${max}` };
+  return { value: n };
+}
+
+function boolean(value) {
+  return value === true || value === 1 || value === '1' || value === 'true' || value === 'on';
+}
+
+function optionalEnergy(value, label) {
+  if (value === null || value === undefined || value === '') return { value: null };
+  return integer(value, 1, 100, label);
+}
+
+export function validateStationInput(body = {}, current) {
+  const nameResult = body.name !== undefined || body.stationName !== undefined
+    ? text(body.name ?? body.stationName, 100, { required: true })
+    : { value: current.name };
+  if (nameResult.error) return { error: `Station name: ${nameResult.error}` };
+
+  const descriptionResult = body.description !== undefined ? text(body.description, 400) : { value: current.description };
+  if (descriptionResult.error) return { error: `Description: ${descriptionResult.error}` };
+  const genreResult = body.genre !== undefined ? text(body.genre, 100) : { value: current.genre };
+  if (genreResult.error) return { error: `Genre: ${genreResult.error}` };
+  const blankUrl = body.publicUrl === undefined || String(body.publicUrl).trim() === '';
+  const urlResult = blankUrl ? { value: current.publicUrl } : text(body.publicUrl, 500);
+  if (urlResult.error) return { error: `Public URL: ${urlResult.error}` };
+
+  let publicUrl = urlResult.value;
+  if (!blankUrl) {
+    try {
+      const parsed = new URL(publicUrl);
+      if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('protocol');
+      publicUrl = parsed.href.replace(/\/+$/, '');
+    } catch {
+      return { error: 'Public URL must be a valid http:// or https:// URL' };
+    }
+  }
+
+  return {
+    values: {
+      name: nameResult.value,
+      description: descriptionResult.value || '',
+      genre: genreResult.value || 'Various',
+      publicUrl
+    }
+  };
+}
+
+export function validateTrackPatch(body = {}) {
+  const updates = {};
+  if (body.title !== undefined) {
+    const result = text(body.title, 250, { required: true });
+    if (result.error) return { error: `Title: ${result.error}` };
+    updates.title = result.value;
+  }
+  if (body.artist !== undefined) {
+    const result = text(body.artist, 250, { required: true });
+    if (result.error) return { error: `Artist: ${result.error}` };
+    updates.artist = result.value;
+  }
+  if (body.album !== undefined) {
+    const result = text(body.album, 250);
+    if (result.error) return { error: `Album: ${result.error}` };
+    updates.album = result.value || null;
+  }
+  if (body.genre !== undefined) {
+    const result = text(body.genre, 100);
+    if (result.error) return { error: `Genre: ${result.error}` };
+    updates.genre = result.value || null;
+  }
+  if (body.active !== undefined) updates.active = boolean(body.active) ? 1 : 0;
+  if (body.rotation_weight !== undefined || body.rotationWeight !== undefined) {
+    const value = Number(body.rotation_weight ?? body.rotationWeight);
+    if (!Number.isFinite(value) || value < 0.01 || value > 100) return { error: 'Rotation weight must be between 0.01 and 100' };
+    updates.rotation_weight = value;
+  }
+  if (body.energy !== undefined) {
+    const result = optionalEnergy(body.energy, 'Energy');
+    if (result.error) return { error: result.error };
+    updates.energy = result.value;
+  }
+  if (body.tier !== undefined) {
+    const value = String(body.tier);
+    if (!TRACK_TIERS.includes(value)) return { error: `Tier must be one of: ${TRACK_TIERS.join(', ')}` };
+    updates.tier = value;
+  }
+  if (!Object.keys(updates).length) return { error: 'No supported fields were provided' };
+  return { updates };
+}
+
+function parseExistingArray(raw) {
+  if (Array.isArray(raw)) return raw;
+  try {
+    const value = JSON.parse(raw || '[]');
+    return Array.isArray(value) ? value : [];
+  } catch {
+    return [];
+  }
+}
+
+export function validateRotationInput(body = {}, existing = null) {
+  const current = existing ? {
+    name: existing.name,
+    start_minute: existing.start_minute,
+    end_minute: existing.end_minute,
+    days: String(existing.days_of_week || '').split(',').map(Number).filter(Number.isInteger),
+    genres: parseExistingArray(existing.genres_json ?? existing.genres),
+    min_energy: existing.min_energy,
+    max_energy: existing.max_energy,
+    priority: existing.priority,
+    weight: existing.weight,
+    artist_separation_minutes: existing.artist_separation_minutes,
+    track_gap_minutes: existing.track_gap_minutes,
+    enabled: Boolean(existing.enabled)
+  } : {
+    name: 'Always On',
+    start_minute: 0,
+    end_minute: 1440,
+    days: [0, 1, 2, 3, 4, 5, 6],
+    genres: [],
+    min_energy: null,
+    max_energy: null,
+    priority: 0,
+    weight: 1,
+    artist_separation_minutes: 60,
+    track_gap_minutes: 120,
+    enabled: true
+  };
+
+  const merged = {
+    name: body.name ?? current.name,
+    start_minute: body.start_minute ?? body.startMinute ?? current.start_minute,
+    end_minute: body.end_minute ?? body.endMinute ?? current.end_minute,
+    days: body.days ?? body.days_of_week ?? current.days,
+    genres: body.genres ?? current.genres,
+    min_energy: body.min_energy ?? body.minEnergy ?? current.min_energy,
+    max_energy: body.max_energy ?? body.maxEnergy ?? current.max_energy,
+    priority: body.priority ?? current.priority,
+    weight: body.weight ?? current.weight,
+    artist_separation_minutes: body.artist_separation_minutes ?? body.artistSeparationMinutes ?? current.artist_separation_minutes,
+    track_gap_minutes: body.track_gap_minutes ?? body.trackGapMinutes ?? current.track_gap_minutes,
+    enabled: body.enabled !== undefined ? boolean(body.enabled) : current.enabled
+  };
+
+  const name = text(merged.name, 100, { required: true });
+  if (name.error) return { error: `Block name: ${name.error}` };
+  const start = integer(merged.start_minute, 0, 1440, 'Start minute');
+  if (start.error) return { error: start.error };
+  const end = integer(merged.end_minute, 0, 1440, 'End minute');
+  if (end.error) return { error: end.error };
+  if (start.value === end.value) return { error: 'Start and end minute cannot be equal' };
+
+  const rawDays = Array.isArray(merged.days)
+    ? merged.days
+    : String(merged.days || '').split(',').map((value) => value.trim()).filter(Boolean);
+  const days = [...new Set(rawDays.map(Number))].sort((a, b) => a - b);
+  if (!days.length || days.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) {
+    return { error: 'Days must be a non-empty list of weekday numbers from 0 (Sunday) to 6 (Saturday)' };
+  }
+
+  const rawGenres = Array.isArray(merged.genres)
+    ? merged.genres
+    : typeof merged.genres === 'string'
+      ? merged.genres.split(',').map((value) => value.trim()).filter(Boolean)
+      : [];
+  const genres = [...new Set(rawGenres.map((value) => String(value).trim()).filter(Boolean))];
+  if (genres.length > 50 || genres.some((value) => value.length > 100)) {
+    return { error: 'Genres must be a list of at most 50 names, each 100 characters or fewer' };
+  }
+
+  const minEnergy = optionalEnergy(merged.min_energy, 'Minimum energy');
+  if (minEnergy.error) return { error: minEnergy.error };
+  const maxEnergy = optionalEnergy(merged.max_energy, 'Maximum energy');
+  if (maxEnergy.error) return { error: maxEnergy.error };
+  if (minEnergy.value !== null && maxEnergy.value !== null && minEnergy.value > maxEnergy.value) {
+    return { error: 'Minimum energy cannot exceed maximum energy' };
+  }
+
+  const priority = integer(merged.priority, -100, 100, 'Priority');
+  if (priority.error) return { error: priority.error };
+  const weightValue = Number(merged.weight);
+  if (!Number.isFinite(weightValue) || weightValue < 0.01 || weightValue > 100) {
+    return { error: 'Block weight must be between 0.01 and 100' };
+  }
+  const artistGap = integer(merged.artist_separation_minutes, 0, 1440, 'Artist separation');
+  if (artistGap.error) return { error: artistGap.error };
+  const trackGap = integer(merged.track_gap_minutes, 0, 1440, 'Track gap');
+  if (trackGap.error) return { error: trackGap.error };
+
+  return {
+    values: {
+      name: name.value,
+      start_minute: start.value,
+      end_minute: end.value,
+      days_of_week: days.join(','),
+      genres_json: JSON.stringify(genres),
+      min_energy: minEnergy.value,
+      max_energy: maxEnergy.value,
+      priority: priority.value,
+      weight: weightValue,
+      artist_separation_minutes: artistGap.value,
+      track_gap_minutes: trackGap.value,
+      enabled: merged.enabled ? 1 : 0
+    }
+  };
+}
+
+export function serializeRotationBlock(row) {
+  if (!row) return null;
+  let genres = [];
+  try {
+    const parsed = JSON.parse(row.genres_json || '[]');
+    if (Array.isArray(parsed)) genres = parsed;
+  } catch {}
+  return {
+    id: row.id,
+    name: row.name,
+    startMinute: row.start_minute,
+    endMinute: row.end_minute,
+    days: String(row.days_of_week || '').split(',').map(Number).filter(Number.isInteger),
+    genres,
+    minEnergy: row.min_energy,
+    maxEnergy: row.max_energy,
+    priority: row.priority,
+    weight: row.weight,
+    artistSeparationMinutes: row.artist_separation_minutes,
+    trackGapMinutes: row.track_gap_minutes,
+    enabled: Boolean(row.enabled),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}

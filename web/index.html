@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Listen live to an independent internet radio station powered by Stationeer.">
+  <title>Stationeer — Listen</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/station.css">
+  <script src="/public.js" defer></script>
+</head>
+<body class="public-page">
+  <header class="public-header">
+    <div class="brand-lockup">
+      <span class="brand-mark" aria-hidden="true">S</span>
+      <span>Stationeer</span>
+    </div>
+    <a href="/admin">Station admin</a>
+  </header>
+
+  <main class="public-main">
+    <section class="public-hero" aria-labelledby="station-name">
+      <span class="eyebrow">Independent internet radio</span>
+      <h1 id="station-name">Stationeer</h1>
+      <p class="tagline" id="station-description">Loading station information…</p>
+      <div class="on-air-strip">
+        <span class="live-pill" id="live-pill">Off air</span>
+        <span class="muted small" id="stream-mode">Delayed public stream</span>
+      </div>
+    </section>
+
+    <section class="player-card" aria-label="Station player">
+      <div>
+        <div class="now-label">Now playing</div>
+        <h2 class="now-title" id="now-title">Waiting for the broadcast</h2>
+        <p class="now-artist" id="now-artist">Station information will appear here.</p>
+        <p class="play-status" id="play-status" role="status" aria-live="polite">Press Listen to start the stream.</p>
+      </div>
+      <button class="play-button" id="play-button" type="button" aria-pressed="false">
+        <span class="signal-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span id="play-label">Listen</span>
+      </button>
+      <audio id="radio-audio" preload="none"></audio>
+    </section>
+  </main>
+
+  <footer class="public-footer">
+    <span>Powered by Stationeer</span>
+    <span id="footer-station">Self-hosted internet radio</span>
+  </footer>
+</body>
+</html>

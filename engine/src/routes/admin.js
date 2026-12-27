@@ -1,0 +1,389 @@
+import { createWriteStream, existsSync, statSync, unlinkSync } from 'node:fs';
+import { rename, rm, stat } from 'node:fs/promises';
+import { extname, join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { pipeline } from 'node:stream/promises';
+import { parseFile } from 'music-metadata';
+import { getStationSettings, isSetupComplete, setStationSettings } from '../db.js';
+import {
+  TRACK_TIERS,
+  serializeRotationBlock,
+  validateRotationInput,
+  validateStationInput,
+  validateTrackPatch
+} from '../validation.js';
+import { errorMessage, positiveId, requireAdmin } from './helpers.js';
+
+const ALLOWED_EXTENSIONS = new Set(['.mp3', '.flac', '.m4a', '.aac', '.ogg', '.oga', '.opus', '.wav']);
+
+function serializeTrack(row) {
+  return {
+    id: row.id,
+    title: row.title,
+    artist: row.artist,
+    album: row.album,
+    genre: row.genre,
+    durationSeconds: row.duration_seconds,
+    format: row.format,
+    bitrate: row.bitrate,
+    sizeBytes: row.size_bytes,
+    active: Boolean(row.active),
+    rotationWeight: row.rotation_weight,
+    energy: row.energy,
+    tier: row.tier,
+    playCount: row.play_count,
+    originalName: row.original_name,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    lastPlayedAt: row.last_played_at
+  };
+}
+
+function serializeQueueRow(row) {
+  return {
+    id: row.id,
+    blockId: row.block_id,
+    blockName: row.block_name,
+    trackId: row.track_id,
+    title: row.title,
+    artist: row.artist,
+    durationSeconds: row.duration_seconds,
+    scheduledStart: row.scheduled_start,
+    scheduledEnd: row.scheduled_end,
+    servedAt: row.served_at,
+    playedAt: row.played_at
+  };
+}
+
+function safeUnlinkSync(path) {
+  try {
+    if (path && existsSync(path)) unlinkSync(path);
+  } catch {}
+}
+
+function cleanText(value, max, fallback = '') {
+  const textValue = String(value ?? '').trim();
+  return (textValue || fallback).slice(0, max);
+}
+
+export function registerAdminRoutes(app, { db, config, scheduler, relay }) {
+  app.register(async (admin) => {
+    admin.addHook('preHandler', requireAdmin);
+
+    admin.get('/api/admin/status', async (_req, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const now = Date.now();
+      return {
+        setupComplete: isSetupComplete(db),
+        station: getStationSettings(db, config),
+        counts: {
+          tracks: db.prepare('SELECT COUNT(*) AS n FROM tracks').get().n,
+          activeTracks: db.prepare('SELECT COUNT(*) AS n FROM tracks WHERE active = 1').get().n,
+          rotationBlocks: db.prepare('SELECT COUNT(*) AS n FROM rotation_blocks').get().n,
+          queued: db.prepare(`
+            SELECT COUNT(*) AS n FROM schedule_runs
+             WHERE channel_id = ? AND played_at IS NULL AND skipped_at IS NULL AND scheduled_end > ?
+          `).get(config.channelId, now).n
+        },
+        scheduler: scheduler.status(),
+        relay: relay.snapshot(),
+        live: scheduler.getLiveState(),
+        nowPlaying: scheduler.getNowPlaying(now),
+        timezone: config.stationTimeZone
+      };
+    });
+
+    admin.get('/api/admin/station', async (_req, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      return { station: getStationSettings(db, config), timezone: config.stationTimeZone };
+    });
+
+    admin.patch('/api/admin/station', async (req, reply) => {
+      const current = getStationSettings(db, config);
+      const result = validateStationInput(req.body || {}, current);
+      if (result.error) return reply.code(400).send({ error: result.error });
+      setStationSettings(db, result.values);
+      return { station: result.values };
+    });
+
+    admin.get('/api/admin/tracks', async (_req, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const rows = db.prepare('SELECT * FROM tracks ORDER BY created_at DESC, id DESC').all();
+      return { tracks: rows.map(serializeTrack) };
+    });
+
+    admin.post('/api/admin/tracks', async (req, reply) => {
+      if (!req.isMultipart?.()) return reply.code(415).send({ error: 'Expected multipart/form-data upload' });
+      const fields = {};
+      let tempPath = null;
+      let originalName = '';
+      let mimeType = '';
+      let fileSeen = false;
+      let committed = false;
+
+      try {
+        for await (const part of req.parts()) {
+          if (part.type === 'file') {
+            if (fileSeen) {
+              part.file.resume();
+              return reply.code(400).send({ error: 'Upload one audio file at a time' });
+            }
+            fileSeen = true;
+            originalName = cleanText(part.filename, 255);
+            mimeType = cleanText(part.mimetype, 100);
+            tempPath = join(config.uploadDir, `.upload-${randomUUID()}.tmp`);
+            await pipeline(part.file, createWriteStream(tempPath, { mode: 0o600, flags: 'wx' }));
+            if (part.file.truncated) {
+              return reply.code(413).send({ error: 'Uploaded file exceeds the configured size limit' });
+            }
+          } else if (part.type === 'field') {
+            if (Object.keys(fields).length < 30) fields[part.fieldname] = String(part.value);
+          }
+        }
+
+        if (!fileSeen || !tempPath) return reply.code(400).send({ error: 'No audio file was uploaded' });
+        const ext = extname(originalName).toLowerCase();
+        if (!ALLOWED_EXTENSIONS.has(ext)) {
+          return reply.code(400).send({ error: `Unsupported audio extension. Allowed: ${[...ALLOWED_EXTENSIONS].join(', ')}` });
+        }
+
+        let metadata;
+        try {
+          metadata = await parseFile(tempPath, { duration: true });
+        } catch {
+          return reply.code(400).send({ error: 'The uploaded file is not readable audio' });
+        }
+        const duration = Number(metadata.format?.duration);
+        if (!Number.isFinite(duration) || duration <= 0) {
+          return reply.code(400).send({ error: 'Could not determine the audio duration' });
+        }
+
+        let energy = null;
+        if (fields.energy !== undefined && fields.energy !== '') {
+          const parsedEnergy = Number(fields.energy);
+          if (!Number.isInteger(parsedEnergy) || parsedEnergy < 1 || parsedEnergy > 100) {
+            return reply.code(400).send({ error: 'Energy must be an integer from 1 to 100' });
+          }
+          energy = parsedEnergy;
+        }
+        let rotationWeight = 1;
+        if (fields.rotation_weight !== undefined && fields.rotation_weight !== '') {
+          rotationWeight = Number(fields.rotation_weight);
+          if (!Number.isFinite(rotationWeight) || rotationWeight < 0.01 || rotationWeight > 100) {
+            return reply.code(400).send({ error: 'Rotation weight must be between 0.01 and 100' });
+          }
+        }
+        const tier = fields.tier ? String(fields.tier) : 'Medium';
+        if (!TRACK_TIERS.includes(tier)) {
+          return reply.code(400).send({ error: `Tier must be one of: ${TRACK_TIERS.join(', ')}` });
+        }
+
+        const common = metadata.common || {};
+        const fallbackTitle = originalName.replace(/\.[^.]+$/, '') || 'Unknown Track';
+        const parsedGenre = Array.isArray(common.genre) ? common.genre.join(', ') : common.genre;
+        const title = cleanText(fields.title || common.title, 250, cleanText(fallbackTitle, 250, 'Unknown Track'));
+        const artist = cleanText(fields.artist || common.artist, 250, 'Unknown Artist');
+        const album = cleanText(fields.album || common.album, 250) || null;
+        const genre = cleanText(fields.genre || parsedGenre, 100) || null;
+        const fileStat = await stat(tempPath);
+        const filename = `${randomUUID()}${ext}`;
+        const targetPath = join(config.uploadDir, filename);
+
+        await rename(tempPath, targetPath);
+        tempPath = null;
+        committed = true;
+        const now = Date.now();
+        let info;
+        try {
+          info = db.prepare(`
+            INSERT INTO tracks
+              (filename, original_name, title, artist, album, genre, duration_seconds, format,
+               bitrate, size_bytes, active, rotation_weight, energy, tier, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
+          `).run(
+            filename,
+            originalName || null,
+            title,
+            artist,
+            album,
+            genre,
+            duration,
+            cleanText(metadata.format?.container || ext.slice(1), 50) || ext.slice(1),
+            Number.isFinite(Number(metadata.format?.bitrate)) ? Math.round(Number(metadata.format.bitrate)) : null,
+            fileStat.size,
+            rotationWeight,
+            energy,
+            tier,
+            now,
+            now
+          );
+        } catch (err) {
+          safeUnlinkSync(targetPath);
+          throw err;
+        }
+        const row = db.prepare('SELECT * FROM tracks WHERE id = ?').get(Number(info.lastInsertRowid));
+        let queue;
+        try {
+          queue = scheduler.rebuildQueue(Date.now());
+        } catch (err) {
+          app.log.error({ err }, '[admin] queue rebuild failed after upload');
+          queue = { error: 'queue rebuild failed' };
+        }
+        return reply.code(201).send({ track: serializeTrack(row), queue, mimeType });
+      } catch (err) {
+        const message = errorMessage(err);
+        if (message) return reply.code(err.statusCode || 400).send({ error: message });
+        throw err;
+      } finally {
+        if (tempPath && !committed) {
+          try { await rm(tempPath, { force: true }); } catch {}
+        }
+        if (!committed && tempPath) safeUnlinkSync(tempPath);
+      }
+    });
+
+    admin.patch('/api/admin/tracks/:id', async (req, reply) => {
+      const id = positiveId(req.params.id);
+      if (!id) return reply.code(400).send({ error: 'Invalid track id' });
+      const existing = db.prepare('SELECT * FROM tracks WHERE id = ?').get(id);
+      if (!existing) return reply.code(404).send({ error: 'Track not found' });
+      const result = validateTrackPatch(req.body || {});
+      if (result.error) return reply.code(400).send({ error: result.error });
+      const entries = Object.entries(result.updates);
+      const assignments = entries.map(([column]) => `${column} = ?`).join(', ');
+      const values = entries.map(([, value]) => value);
+      db.prepare(`UPDATE tracks SET ${assignments}, updated_at = ? WHERE id = ?`).run(...values, Date.now(), id);
+      const row = db.prepare('SELECT * FROM tracks WHERE id = ?').get(id);
+      try {
+        scheduler.rebuildQueue(Date.now());
+      } catch (err) {
+        app.log.error({ err }, '[admin] queue rebuild failed after track update');
+      }
+      return { track: serializeTrack(row) };
+    });
+
+    admin.delete('/api/admin/tracks/:id', async (req, reply) => {
+      const id = positiveId(req.params.id);
+      if (!id) return reply.code(400).send({ error: 'Invalid track id' });
+      const row = db.prepare('SELECT * FROM tracks WHERE id = ?').get(id);
+      if (!row) return reply.code(404).send({ error: 'Track not found' });
+      const onAir = db.prepare(`
+        SELECT 1 AS active FROM schedule_runs
+         WHERE track_id = ? AND served_at IS NOT NULL AND played_at IS NULL AND skipped_at IS NULL
+         LIMIT 1
+      `).get(id);
+      if (onAir) return reply.code(409).send({ error: 'This track is currently on air and cannot be deleted' });
+      db.prepare('DELETE FROM tracks WHERE id = ?').run(id);
+      safeUnlinkSync(join(config.uploadDir, row.filename));
+      try {
+        scheduler.rebuildQueue(Date.now());
+      } catch (err) {
+        app.log.error({ err }, '[admin] queue rebuild failed after track delete');
+      }
+      return { ok: true };
+    });
+
+    admin.get('/api/admin/rotation', async (_req, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const rows = db.prepare('SELECT * FROM rotation_blocks ORDER BY priority DESC, id ASC').all();
+      return { blocks: rows.map(serializeRotationBlock), timezone: config.stationTimeZone };
+    });
+
+    admin.post('/api/admin/rotation', async (req, reply) => {
+      const result = validateRotationInput(req.body || {}, null);
+      if (result.error) return reply.code(400).send({ error: result.error });
+      const now = Date.now();
+      const v = result.values;
+      const info = db.prepare(`
+        INSERT INTO rotation_blocks
+          (name, start_minute, end_minute, days_of_week, genres_json, min_energy, max_energy,
+           priority, weight, artist_separation_minutes, track_gap_minutes, enabled, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        v.name, v.start_minute, v.end_minute, v.days_of_week, v.genres_json, v.min_energy, v.max_energy,
+        v.priority, v.weight, v.artist_separation_minutes, v.track_gap_minutes, v.enabled, now, now
+      );
+      const row = db.prepare('SELECT * FROM rotation_blocks WHERE id = ?').get(Number(info.lastInsertRowid));
+      try {
+        scheduler.rebuildQueue(now);
+      } catch (err) {
+        app.log.error({ err }, '[admin] queue rebuild failed after rotation create');
+      }
+      return reply.code(201).send({ block: serializeRotationBlock(row) });
+    });
+
+    admin.patch('/api/admin/rotation/:id', async (req, reply) => {
+      const id = positiveId(req.params.id);
+      if (!id) return reply.code(400).send({ error: 'Invalid rotation block id' });
+      const existing = db.prepare('SELECT * FROM rotation_blocks WHERE id = ?').get(id);
+      if (!existing) return reply.code(404).send({ error: 'Rotation block not found' });
+      const result = validateRotationInput(req.body || {}, existing);
+      if (result.error) return reply.code(400).send({ error: result.error });
+      const v = result.values;
+      db.prepare(`
+        UPDATE rotation_blocks
+           SET name = ?, start_minute = ?, end_minute = ?, days_of_week = ?, genres_json = ?,
+               min_energy = ?, max_energy = ?, priority = ?, weight = ?,
+               artist_separation_minutes = ?, track_gap_minutes = ?, enabled = ?, updated_at = ?
+         WHERE id = ?
+      `).run(
+        v.name, v.start_minute, v.end_minute, v.days_of_week, v.genres_json, v.min_energy, v.max_energy,
+        v.priority, v.weight, v.artist_separation_minutes, v.track_gap_minutes, v.enabled, Date.now(), id
+      );
+      const row = db.prepare('SELECT * FROM rotation_blocks WHERE id = ?').get(id);
+      try {
+        scheduler.rebuildQueue(Date.now());
+      } catch (err) {
+        app.log.error({ err }, '[admin] queue rebuild failed after rotation update');
+      }
+      return { block: serializeRotationBlock(row) };
+    });
+
+    admin.delete('/api/admin/rotation/:id', async (req, reply) => {
+      const id = positiveId(req.params.id);
+      if (!id) return reply.code(400).send({ error: 'Invalid rotation block id' });
+      const info = db.prepare('DELETE FROM rotation_blocks WHERE id = ?').run(id);
+      if (!info.changes) return reply.code(404).send({ error: 'Rotation block not found' });
+      try {
+        scheduler.rebuildQueue(Date.now());
+      } catch (err) {
+        app.log.error({ err }, '[admin] queue rebuild failed after rotation delete');
+      }
+      return { ok: true };
+    });
+
+    admin.get('/api/admin/queue', async (req, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const limit = Math.max(1, Math.min(100, Number(req.query?.limit) || 25));
+      const rows = scheduler.getQueue({ limit, at: Date.now() });
+      return { queue: rows.map(serializeQueueRow) };
+    });
+
+    admin.post('/api/admin/queue/rebuild', async (_req, reply) => {
+      const result = scheduler.rebuildQueue(Date.now());
+      return { ok: true, result, scheduler: scheduler.status() };
+    });
+
+    admin.get('/api/admin/plays', async (req, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const limit = Math.max(1, Math.min(100, Number(req.query?.limit) || 20));
+      const rows = db.prepare(`
+        SELECT id, started_at, title, artist, source, duration_seconds, track_id
+          FROM play_log
+         ORDER BY started_at DESC, id DESC
+         LIMIT ?
+      `).all(limit);
+      return {
+        plays: rows.map((row) => ({
+          id: row.id,
+          startedAt: row.started_at,
+          title: row.title,
+          artist: row.artist,
+          source: row.source,
+          durationSeconds: row.duration_seconds,
+          trackId: row.track_id
+        }))
+      };
+    });
+  });
+}

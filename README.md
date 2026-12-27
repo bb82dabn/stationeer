@@ -1,0 +1,157 @@
+# Stationeer
+
+**Your station. Your server. Your signal.**
+
+Stationeer is a self-hosted internet radio engine. It takes an audio library through scheduling, playout, live takeover, and a delayed public stream, with a small station console for running it.
+
+It is not a hosted service, a music-licensing service, or a social network. You supply the server, the audio, the station identity, and the rights to broadcast that audio.
+
+## What works in this vertical slice
+
+- First-run setup with a generated one-time token and no default password
+- Administrator login, database-backed sessions, CSRF protection, and rate-limited authentication
+- Audio upload and metadata parsing for MP3, FLAC, M4A/AAC, OGG/Opus, and WAV
+- Track editing, activation, deletion, and private audio storage
+- Rotation blocks with time windows, weekdays, genre filters, energy filters, priorities, weights, and artist/track separation
+- A rolling scheduler that materializes a four-hour horizon, respects an eight-minute lead window, and never overwrites items already served to playout
+- Liquidsoap playout through private Icecast with backend track-change reporting
+- Optional OBS/Harbor live input with priority over automation
+- A delayed public stream at `/stream-stable` with delayed now-playing metadata
+- Health and readiness endpoints, SQLite backups, and a draft admin/listener interface
+
+Advanced clocks and templates, submissions, artist accounts, charts, requests, voting, analytics, AI DJ, email, payments, Reddit ingestion, native apps, and Roku are intentionally not part of this first slice.
+
+## Requirements
+
+- Linux host or virtual machine (a small VPS or home server is enough)
+- Docker Engine with Docker Compose v2
+- Node.js 20 or newer for the initializer, backup script, and local checks
+
+## Quick start
+
+From the project directory:
+
+```bash
+node scripts/init.mjs
+docker compose up -d --build
+
+# Read the setup token only when you are ready to create the administrator.
+grep '^SETUP_TOKEN=' .env
+```
+
+Open <http://localhost:3738/admin>, enter the setup token, create the administrator account, and give the station a name. Then:
+
+1. Upload an audio file in **Library**.
+2. Confirm the **Always On** rotation block is enabled under **Rotation**.
+3. Open **Queue & history** and verify the queue has upcoming items.
+4. Open <http://localhost:3738> and press **Listen**.
+
+The stream takes up to about 40 seconds to become ready after startup: Liquidsoap starts, connects to Icecast, and the backend fills the configured delay window.
+
+The generated `.env` and `data/` directory contain secrets and runtime state. They are ignored by git and Docker build context. Do not commit them.
+
+## How the airchain works
+
+```text
+Admin UI / API
+      |
+      v
+Stationeer backend (Fastify + SQLite)
+  | library, rotation blocks, rolling queue, play history, stable relay
+  |
+  |-- GET /api/internal/next-track ------> Liquidsoap
+  |-- POST /api/internal/track-change <--- Liquidsoap
+  |-- POST /api/internal/live-status <---- Liquidsoap
+                                              |
+                                              v
+                                         Icecast (private)
+                                              |
+                                              v
+                                      GET /stream-stable
+                                      (backend-delayed public stream)
+```
+
+Only the Stationeer backend publishes host ports by default:
+
+- `127.0.0.1:3738` — web, API, and `/stream-stable`
+- `127.0.0.1:8005` — optional local live-input Harbor port for OBS; not for public exposure
+
+Icecast, the Liquidsoap control port, and the internal backend port stay on private Compose networks.
+
+## Configuration
+
+`node scripts/init.mjs` generates secrets and the Icecast configuration. It is safe to run again; it keeps strong existing values.
+
+Common `.env` values:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `STATIONEER_PORT` | `3738` | Host port bound to the backend web/API |
+| `PUBLIC_SITE_URL` | `http://localhost:3738` | Public station URL |
+| `STATION_NAME` | `My Station` | Encoder/station label fallback |
+| `STATION_DESCRIPTION` | `Independent internet radio` | Station description fallback |
+| `STATION_GENRE` | `Various` | Station genre fallback |
+| `TZ` | `UTC` | Rotation-block timezone |
+| `STABLE_STREAM_DELAY_SECONDS` | `30` | Delay of the public stream and metadata alignment |
+| `STABLE_METADATA_LAG_SECONDS` | `5` | Extra metadata headroom |
+| `MAX_UPLOAD_MB` | `200` | Per-file upload limit |
+| `COOKIE_SECURE` | `false` | Set `true` when served over HTTPS |
+| `TRUST_PROXY` | `false` | Set `true` behind a trusted reverse proxy |
+| `STATIONEER_UID` / `STATIONEER_GID` | Current host user | UID/GID used by backend and Liquidsoap so audio files are readable |
+
+Generated secret variables (`INTERNAL_TOKEN`, `SETUP_TOKEN`, Icecast passwords, and `LIVE_PASSWORD`) should be left to the initializer. Rotating a secret requires recreating the affected services; read `docs/operations.md`.
+
+Settings changed in the admin **Station** tab update the public station API and listener page. Encoder labels and Liquidsoap settings come from `.env` and require container recreation.
+
+## Verification
+
+Run the backend gate from `engine/`:
+
+```bash
+cd engine
+npm ci
+npm run ci
+```
+
+With the stack running, the end-to-end smoke check needs an administrator account:
+
+```bash
+cd ..
+STATIONEER_ADMIN_USERNAME=admin \
+STATIONEER_ADMIN_PASSWORD='your-password' \
+node scripts/smoke.mjs
+```
+
+It uploads a generated 30-second test tone, waits for delayed now-playing metadata, reads bytes from `/stream-stable`, and verifies play history. By default the test tone stays in the library. Set `STATIONEER_SMOKE_CLEANUP=1` to deactivate and attempt to remove it afterward.
+
+## Backup
+
+With the stack running:
+
+```bash
+docker compose exec stationeer node scripts/backup.mjs
+```
+
+Backups are written to `data/backups/` and pruned to the configured retention count. To restore, stop the stack, replace `data/stationeer.sqlite` with a backup, remove the old `-wal` and `-shm` files, and start the stack again.
+
+## Deployment
+
+The default Compose file binds only to localhost. Put a TLS reverse proxy such as Caddy or nginx in front of `127.0.0.1:3738` and set `PUBLIC_SITE_URL`, `COOKIE_SECURE=true`, and `TRUST_PROXY=true` in `.env`. See [docs/install.md](docs/install.md) for a Caddy example, reverse-proxy checklist, and upgrade steps.
+
+For remote OBS or another Harbor source, tunnel port 8005 over SSH/VPN or expose it through a TLS TCP proxy. Never publish the Liquidsoap control port (1234).
+
+## Project layout
+
+```text
+engine/       Fastify application, SQLite migrations, scheduler, stream relay, tests
+web/          Dependency-free public player and admin console
+liquidsoap/   Station airchain configuration
+icecast/      Icecast configuration template
+scripts/      Initializer, smoke check, backup, and repository checks
+docs/         Installation and operations guides
+data/         Generated runtime state (ignored by git)
+```
+
+## License and content
+
+Stationeer is released under the [MIT License](LICENSE). The license covers the software only. Station operators are responsible for the rights to audio they upload and broadcast and for the security and operation of their own deployments.

@@ -1,0 +1,31 @@
+{
+  "name": "stationeer-engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-hosted internet radio station engine",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test tests/*.test.mjs",
+    "check:syntax": "node scripts/check-syntax.mjs",
+    "check:runtime-artifacts": "node ../scripts/check-runtime-artifacts.mjs",
+    "backup": "node scripts/backup.mjs",
+    "smoke": "node ../scripts/smoke.mjs",
+    "ci": "npm run check:syntax && npm run check:runtime-artifacts && npm test && npm audit --omit=dev --audit-level=high"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.0.2",
+    "@fastify/helmet": "^13.0.2",
+    "@fastify/multipart": "^9.3.0",
+    "@fastify/rate-limit": "^10.3.0",
+    "@fastify/static": "^11.0.0",
+    "better-sqlite3": "11.10.0",
+    "fastify": "^5.12.10",
+    "music-metadata": "11.16.1"
+  }
+}

@@ -1,0 +1,630 @@
+(() => {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const state = {
+    csrfToken: null,
+    user: null,
+    station: null,
+    tracks: [],
+    blocks: [],
+    statusTimer: null,
+    activeTab: 'library'
+  };
+
+  let toastTimer = null;
+
+  function toast(message, kind = 'good') {
+    const el = $('toast');
+    el.textContent = message;
+    el.className = `toast ${kind}`;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 4500);
+  }
+
+  function errorText(err) {
+    return err?.message || 'Something went wrong';
+  }
+
+  async function api(url, { method = 'GET', body, formData } = {}) {
+    const headers = {};
+    if (state.csrfToken && !['GET', 'HEAD'].includes(method)) headers['x-csrf-token'] = state.csrfToken;
+    let payload;
+    if (formData) {
+      payload = formData;
+    } else if (body !== undefined) {
+      headers['content-type'] = 'application/json';
+      payload = JSON.stringify(body);
+    }
+    const response = await fetch(url, { method, headers, body: payload, credentials: 'same-origin', cache: 'no-store' });
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 401 && state.user) {
+      resetAuth();
+      showView('login');
+    }
+    if (!response.ok) {
+      const error = new Error(data.error || `Request failed (${response.status})`);
+      error.status = response.status;
+      throw error;
+    }
+    return data;
+  }
+
+  function showView(name) {
+    $('setup-view').classList.toggle('hidden', name !== 'setup');
+    $('login-view').classList.toggle('hidden', name !== 'login');
+    $('app-view').classList.toggle('hidden', name !== 'app');
+  }
+
+  function resetAuth() {
+    state.user = null;
+    state.csrfToken = null;
+    if (state.statusTimer) clearInterval(state.statusTimer);
+    state.statusTimer = null;
+  }
+
+  function formatDuration(seconds) {
+    const value = Math.max(0, Math.round(Number(seconds) || 0));
+    const mins = Math.floor(value / 60);
+    const secs = String(value % 60).padStart(2, '0');
+    return `${mins}:${secs}`;
+  }
+
+  function formatDate(ms) {
+    if (!ms) return '—';
+    const date = new Date(Number(ms));
+    return date.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function formatMinutes(minute) {
+    const m = Number(minute);
+    return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  }
+
+  function cell(text, className) {
+    const td = document.createElement('td');
+    if (className) td.className = className;
+    td.textContent = text ?? '';
+    return td;
+  }
+
+  function badge(text, kind = '') {
+    const span = document.createElement('span');
+    span.className = `badge ${kind}`.trim();
+    span.textContent = text;
+    return span;
+  }
+
+  function button(label, className, onClick) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = className;
+    btn.textContent = label;
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
+  function emptyRow(colspan, message) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = colspan;
+    td.className = 'empty';
+    td.textContent = message;
+    tr.appendChild(td);
+    return tr;
+  }
+
+  function renderTracks() {
+    const body = $('tracks-body');
+    body.replaceChildren();
+    if (!state.tracks.length) {
+      body.appendChild(emptyRow(8, 'No tracks yet. Upload audio above to start building the rotation.'));
+      return;
+    }
+    for (const track of state.tracks) {
+      const tr = document.createElement('tr');
+      tr.appendChild(cell(track.title));
+      tr.appendChild(cell(track.artist));
+      tr.appendChild(cell(track.genre || '—'));
+      tr.appendChild(cell(formatDuration(track.durationSeconds)));
+      tr.appendChild(cell(String(track.rotationWeight)));
+      const statusCell = document.createElement('td');
+      statusCell.appendChild(badge(track.active ? 'Active' : 'Inactive', track.active ? 'good' : ''));
+      tr.appendChild(statusCell);
+      tr.appendChild(cell(String(track.playCount)));
+      const actions = document.createElement('td');
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.appendChild(button('Edit', 'btn-small btn-quiet', () => openTrackDialog(track)));
+      row.appendChild(button(track.active ? 'Pause' : 'Activate', 'btn-small btn-quiet', () => toggleTrack(track)));
+      row.appendChild(button('Delete', 'btn-small btn-danger', () => deleteTrack(track)));
+      actions.appendChild(row);
+      tr.appendChild(actions);
+      body.appendChild(tr);
+    }
+  }
+
+  async function loadTracks() {
+    const data = await api('/api/admin/tracks');
+    state.tracks = data.tracks || [];
+    renderTracks();
+  }
+
+  function openTrackDialog(track) {
+    $('edit-track-id').value = track.id;
+    $('edit-title').value = track.title || '';
+    $('edit-artist').value = track.artist || '';
+    $('edit-album').value = track.album || '';
+    $('edit-genre').value = track.genre || '';
+    $('edit-energy').value = track.energy ?? '';
+    $('edit-weight').value = track.rotationWeight;
+    $('edit-tier').value = track.tier || 'Medium';
+    $('edit-active').checked = Boolean(track.active);
+    $('track-dialog').showModal();
+  }
+
+  async function saveTrackEdit(event) {
+    event.preventDefault();
+    const id = Number($('edit-track-id').value);
+    const energyRaw = $('edit-energy').value;
+    try {
+      await api(`/api/admin/tracks/${id}`, {
+        method: 'PATCH',
+        body: {
+          title: $('edit-title').value,
+          artist: $('edit-artist').value,
+          album: $('edit-album').value,
+          genre: $('edit-genre').value,
+          energy: energyRaw === '' ? null : Number(energyRaw),
+          rotation_weight: Number($('edit-weight').value),
+          tier: $('edit-tier').value,
+          active: $('edit-active').checked
+        }
+      });
+      $('track-dialog').close();
+      toast('Track updated and future queue refreshed.');
+      await Promise.all([loadTracks(), loadQueue(), refreshStatus()]);
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
+  }
+
+  async function toggleTrack(track) {
+    try {
+      await api(`/api/admin/tracks/${track.id}`, { method: 'PATCH', body: { active: !track.active } });
+      toast(track.active ? 'Track paused.' : 'Track activated.');
+      await Promise.all([loadTracks(), loadQueue(), refreshStatus()]);
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
+  }
+
+  async function deleteTrack(track) {
+    if (!window.confirm(`Delete "${track.title}" and its audio file? This cannot be undone.`)) return;
+    try {
+      await api(`/api/admin/tracks/${track.id}`, { method: 'DELETE' });
+      toast('Track deleted.');
+      await Promise.all([loadTracks(), loadQueue(), refreshStatus()]);
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
+  }
+
+  async function uploadTrack(event) {
+    event.preventDefault();
+    const form = $('upload-form');
+    const submit = form.querySelector('button[type="submit"]');
+    const formData = new FormData(form);
+    submit.disabled = true;
+    submit.textContent = 'Uploading…';
+    try {
+      const data = await api('/api/admin/tracks', { method: 'POST', formData });
+      form.reset();
+      $('upload-weight').value = '1';
+      $('upload-tier').value = 'Medium';
+      const generated = data.queue?.generated;
+      toast(`Added "${data.track.title}".${Number.isFinite(generated) ? ` Queue regenerated with ${generated} upcoming item${generated === 1 ? '' : 's'}.` : ''}`);
+      await Promise.all([loadTracks(), loadQueue(), refreshStatus()]);
+    } catch (err) {
+      toast(errorText(err), 'error');
+    } finally {
+      submit.disabled = false;
+      submit.textContent = 'Upload and add to library';
+    }
+  }
+
+  function populateTimeSelects() {
+    const start = $('rotation-start');
+    const end = $('rotation-end');
+    for (let minute = 0; minute <= 1410; minute += 30) {
+      const option = document.createElement('option');
+      option.value = String(minute);
+      option.textContent = formatMinutes(minute);
+      start.appendChild(option);
+    }
+    for (let minute = 0; minute <= 1440; minute += 30) {
+      const option = document.createElement('option');
+      option.value = String(minute);
+      option.textContent = minute === 1440 ? '24:00' : formatMinutes(minute);
+      end.appendChild(option);
+    }
+    end.value = '1440';
+  }
+
+  function setRotationDays(days) {
+    const set = new Set((days || []).map(Number));
+    for (const checkbox of $('rotation-days').querySelectorAll('input[type="checkbox"]')) {
+      checkbox.checked = set.has(Number(checkbox.value));
+    }
+  }
+
+  function selectedRotationDays() {
+    return [...$('rotation-days').querySelectorAll('input[type="checkbox"]:checked')].map((input) => Number(input.value));
+  }
+
+  function resetRotationForm() {
+    $('rotation-id').value = '';
+    $('rotation-name').value = 'New block';
+    $('rotation-start').value = '0';
+    $('rotation-end').value = '1440';
+    $('rotation-genres').value = '';
+    $('rotation-min-energy').value = '';
+    $('rotation-max-energy').value = '';
+    $('rotation-priority').value = '0';
+    $('rotation-weight').value = '1';
+    $('rotation-artist-gap').value = '60';
+    $('rotation-track-gap').value = '120';
+    $('rotation-enabled').checked = true;
+    setRotationDays([0, 1, 2, 3, 4, 5, 6]);
+    $('rotation-form-title').textContent = 'Add rotation block';
+    $('rotation-submit').textContent = 'Add block';
+    $('rotation-cancel').classList.add('hidden');
+  }
+
+  function renderRotation() {
+    const body = $('rotation-body');
+    body.replaceChildren();
+    if (!state.blocks.length) {
+      body.appendChild(emptyRow(8, 'No rotation blocks. The station will remain silent until one is enabled.'));
+      return;
+    }
+    for (const block of state.blocks) {
+      const tr = document.createElement('tr');
+      tr.appendChild(cell(block.name));
+      tr.appendChild(cell(`${formatMinutes(block.startMinute)}–${block.endMinute === 1440 ? '24:00' : formatMinutes(block.endMinute)}`, 'mono'));
+      tr.appendChild(cell(block.days.map((day) => DAY_NAMES[day]).join(', ')));
+      tr.appendChild(cell(block.genres.length ? block.genres.join(', ') : 'All genres'));
+      tr.appendChild(cell(String(block.priority)));
+      tr.appendChild(cell(String(block.weight)));
+      const stateCell = document.createElement('td');
+      stateCell.appendChild(badge(block.enabled ? 'Enabled' : 'Disabled', block.enabled ? 'good' : ''));
+      tr.appendChild(stateCell);
+      const actions = document.createElement('td');
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.appendChild(button('Edit', 'btn-small btn-quiet', () => editRotation(block)));
+      row.appendChild(button('Delete', 'btn-small btn-danger', () => deleteRotation(block)));
+      actions.appendChild(row);
+      tr.appendChild(actions);
+      body.appendChild(tr);
+    }
+  }
+
+  async function loadRotation() {
+    const data = await api('/api/admin/rotation');
+    state.blocks = data.blocks || [];
+    $('rotation-timezone').textContent = data.timezone || 'UTC';
+    renderRotation();
+  }
+
+  function editRotation(block) {
+    $('rotation-id').value = String(block.id);
+    $('rotation-name').value = block.name;
+    $('rotation-start').value = String(block.startMinute);
+    $('rotation-end').value = String(block.endMinute);
+    $('rotation-genres').value = block.genres.join(', ');
+    $('rotation-min-energy').value = block.minEnergy ?? '';
+    $('rotation-max-energy').value = block.maxEnergy ?? '';
+    $('rotation-priority').value = String(block.priority);
+    $('rotation-weight').value = String(block.weight);
+    $('rotation-artist-gap').value = String(block.artistSeparationMinutes);
+    $('rotation-track-gap').value = String(block.trackGapMinutes);
+    $('rotation-enabled').checked = Boolean(block.enabled);
+    setRotationDays(block.days);
+    $('rotation-form-title').textContent = 'Edit rotation block';
+    $('rotation-submit').textContent = 'Save block';
+    $('rotation-cancel').classList.remove('hidden');
+    $('rotation-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function optionalNumber(value) {
+    if (value === '' || value === null || value === undefined) return null;
+    return Number(value);
+  }
+
+  async function saveRotation(event) {
+    event.preventDefault();
+    const id = $('rotation-id').value;
+    const payload = {
+      name: $('rotation-name').value,
+      start_minute: Number($('rotation-start').value),
+      end_minute: Number($('rotation-end').value),
+      genres: $('rotation-genres').value.split(',').map((value) => value.trim()).filter(Boolean),
+      min_energy: optionalNumber($('rotation-min-energy').value),
+      max_energy: optionalNumber($('rotation-max-energy').value),
+      priority: Number($('rotation-priority').value),
+      weight: Number($('rotation-weight').value),
+      artist_separation_minutes: Number($('rotation-artist-gap').value),
+      track_gap_minutes: Number($('rotation-track-gap').value),
+      days: selectedRotationDays(),
+      enabled: $('rotation-enabled').checked
+    };
+    try {
+      if (id) await api(`/api/admin/rotation/${Number(id)}`, { method: 'PATCH', body: payload });
+      else await api('/api/admin/rotation', { method: 'POST', body: payload });
+      toast(id ? 'Rotation block saved.' : 'Rotation block added.');
+      resetRotationForm();
+      await Promise.all([loadRotation(), loadQueue(), refreshStatus()]);
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
+  }
+
+  async function deleteRotation(block) {
+    if (!window.confirm(`Delete rotation block "${block.name}"?`)) return;
+    try {
+      await api(`/api/admin/rotation/${block.id}`, { method: 'DELETE' });
+      toast('Rotation block deleted.');
+      await Promise.all([loadRotation(), loadQueue(), refreshStatus()]);
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
+  }
+
+  function renderQueue(rows) {
+    const body = $('queue-body');
+    body.replaceChildren();
+    if (!rows.length) {
+      body.appendChild(emptyRow(5, 'The queue is empty. Upload tracks, enable a rotation block, and rebuild the queue.'));
+      return;
+    }
+    for (const row of rows) {
+      const tr = document.createElement('tr');
+      tr.appendChild(cell(formatDate(row.scheduledStart)));
+      tr.appendChild(cell(`${row.title} — ${row.artist}`));
+      tr.appendChild(cell(row.blockName || '—'));
+      tr.appendChild(cell(formatDuration(row.durationSeconds)));
+      const statusCell = document.createElement('td');
+      statusCell.appendChild(badge(row.servedAt ? 'Served to playout' : 'Scheduled', row.servedAt ? 'good' : ''));
+      tr.appendChild(statusCell);
+      body.appendChild(tr);
+    }
+  }
+
+  async function loadQueue() {
+    const data = await api('/api/admin/queue?limit=30');
+    renderQueue(data.queue || []);
+  }
+
+  function renderPlays(rows) {
+    const body = $('plays-body');
+    body.replaceChildren();
+    if (!rows.length) {
+      body.appendChild(emptyRow(4, 'No playback has been reported yet.'));
+      return;
+    }
+    for (const play of rows) {
+      const tr = document.createElement('tr');
+      tr.appendChild(cell(formatDate(play.startedAt)));
+      tr.appendChild(cell(play.title));
+      tr.appendChild(cell(play.artist));
+      tr.appendChild(cell(play.source || '—'));
+      body.appendChild(tr);
+    }
+  }
+
+  async function loadPlays() {
+    const data = await api('/api/admin/plays?limit=20');
+    renderPlays(data.plays || []);
+  }
+
+  async function refreshStatus() {
+    const data = await api('/api/admin/status');
+    state.station = data.station;
+    const relay = data.relay || {};
+    $('stat-stream').textContent = relay.running && relay.primedAt && relay.lastChunkAt ? 'Ready' : relay.connecting ? 'Connecting' : 'Unavailable';
+    $('stat-live').textContent = data.live?.live ? 'Live input on air' : 'Automation';
+    $('stat-queue').textContent = String(data.counts?.queued ?? 0);
+    $('stat-tracks').textContent = `${data.counts?.activeTracks ?? 0} / ${data.counts?.tracks ?? 0}`;
+    const scheduler = data.scheduler || {};
+    $('stat-scheduler').textContent = scheduler.lastError ? 'Error' : scheduler.running ? 'Active' : scheduler.lastRun ? 'Run once' : 'Idle';
+    $('stat-scheduler').title = scheduler.lastError || (scheduler.lastRun ? `Last run ${new Date(scheduler.lastRun).toLocaleString()}` : '');
+    $('admin-station-name').textContent = data.station?.name || 'Stationeer';
+  }
+
+  async function loadStation() {
+    const data = await api('/api/admin/station');
+    state.station = data.station;
+    $('station-name-input').value = data.station.name || '';
+    $('station-description-input').value = data.station.description || '';
+    $('station-genre-input').value = data.station.genre || '';
+    $('station-url-input').value = data.station.publicUrl || '';
+    $('station-timezone').textContent = data.timezone || 'UTC';
+    $('admin-station-name').textContent = data.station.name || 'Stationeer';
+  }
+
+  async function saveStation(event) {
+    event.preventDefault();
+    try {
+      const data = await api('/api/admin/station', {
+        method: 'PATCH',
+        body: {
+          name: $('station-name-input').value,
+          description: $('station-description-input').value,
+          genre: $('station-genre-input').value,
+          publicUrl: $('station-url-input').value
+        }
+      });
+      state.station = data.station;
+      $('admin-station-name').textContent = data.station.name;
+      toast('Station identity saved. The listener page updates on its next refresh.');
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
+  }
+
+  function startPolling() {
+    if (state.statusTimer) clearInterval(state.statusTimer);
+    state.statusTimer = setInterval(async () => {
+      if (!state.user || document.hidden) return;
+      try {
+        await refreshStatus();
+        if (state.activeTab === 'queue') {
+          await loadQueue();
+          await loadPlays();
+        }
+      } catch {}
+    }, 8000);
+  }
+
+  async function loadAll() {
+    await Promise.all([refreshStatus(), loadTracks(), loadRotation(), loadQueue(), loadPlays(), loadStation()]);
+  }
+
+  function selectTab(name) {
+    state.activeTab = name;
+    for (const tab of document.querySelectorAll('.tab')) {
+      tab.classList.toggle('is-active', tab.dataset.tab === name);
+    }
+    for (const panelName of ['library', 'rotation', 'queue', 'station']) {
+      $(`tab-${panelName}`).classList.toggle('hidden', panelName !== name);
+    }
+    if (name === 'queue') {
+      loadQueue().catch((err) => toast(errorText(err), 'error'));
+      loadPlays().catch(() => {});
+    }
+    if (name === 'station') loadStation().catch(() => {});
+  }
+
+  function bindEvents() {
+    $('setup-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      try {
+        const data = await api('/api/setup', {
+          method: 'POST',
+          body: {
+            token: $('setup-token').value,
+            username: $('setup-username').value,
+            password: $('setup-password').value,
+            stationName: $('setup-station-name').value,
+            stationDescription: $('setup-station-description').value,
+            stationGenre: $('setup-station-genre').value,
+            publicUrl: $('setup-public-url').value
+          }
+        });
+        state.user = data.user;
+        state.csrfToken = data.csrfToken;
+        $('admin-username').textContent = data.user.username;
+        $('setup-form').reset();
+        showView('app');
+        await loadAll();
+        startPolling();
+        toast('Station created. Add audio to the library to build the first queue.');
+      } catch (err) {
+        toast(errorText(err), 'error');
+      }
+    });
+
+    $('login-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      try {
+        const data = await api('/api/login', {
+          method: 'POST',
+          body: { username: $('login-username').value, password: $('login-password').value }
+        });
+        state.user = data.user;
+        state.csrfToken = data.csrfToken;
+        $('admin-username').textContent = data.user.username;
+        $('login-form').reset();
+        showView('app');
+        await loadAll();
+        startPolling();
+      } catch (err) {
+        toast(errorText(err), 'error');
+      }
+    });
+
+    $('logout-button').addEventListener('click', async () => {
+      try {
+        await api('/api/logout', { method: 'POST' });
+      } catch {}
+      resetAuth();
+      resetRotationForm();
+      showView('login');
+      toast('Signed out.');
+    });
+
+    for (const tab of document.querySelectorAll('.tab')) {
+      tab.addEventListener('click', () => selectTab(tab.dataset.tab));
+    }
+
+    $('upload-form').addEventListener('submit', uploadTrack);
+    $('tracks-refresh').addEventListener('click', () => loadTracks().catch((err) => toast(errorText(err), 'error')));
+    $('track-edit-form').addEventListener('submit', saveTrackEdit);
+    $('track-dialog-cancel').addEventListener('click', () => $('track-dialog').close());
+
+    $('rotation-form').addEventListener('submit', saveRotation);
+    $('rotation-cancel').addEventListener('click', resetRotationForm);
+
+    $('queue-refresh').addEventListener('click', () => {
+      Promise.all([loadQueue(), loadPlays(), refreshStatus()]).then(() => toast('Queue refreshed.')).catch((err) => toast(errorText(err), 'error'));
+    });
+    $('plays-refresh').addEventListener('click', () => loadPlays().catch((err) => toast(errorText(err), 'error')));
+    $('queue-rebuild').addEventListener('click', async () => {
+      const btn = $('queue-rebuild');
+      btn.disabled = true;
+      try {
+        const data = await api('/api/admin/queue/rebuild', { method: 'POST' });
+        toast(`Queue rebuilt: ${data.result?.deleted || 0} removed, ${data.result?.generated || 0} generated.`);
+        await Promise.all([loadQueue(), loadPlays(), refreshStatus()]);
+      } catch (err) {
+        toast(errorText(err), 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $('station-form').addEventListener('submit', saveStation);
+  }
+
+  async function init() {
+    populateTimeSelects();
+    resetRotationForm();
+    bindEvents();
+    try {
+      const setup = await fetch('/api/setup/status', { cache: 'no-store' }).then((response) => response.json());
+      if (setup.setupRequired) {
+        showView('setup');
+        return;
+      }
+      const meResponse = await fetch('/api/me', { credentials: 'same-origin', cache: 'no-store' });
+      if (!meResponse.ok) {
+        showView('login');
+        return;
+      }
+      const me = await meResponse.json();
+      state.user = me.user;
+      state.csrfToken = me.csrfToken;
+      $('admin-username').textContent = me.user.username;
+      showView('app');
+      await loadAll();
+      startPolling();
+    } catch {
+      showView('login');
+      toast('Could not reach the station service.', 'error');
+    }
+  }
+
+  init();
+})();

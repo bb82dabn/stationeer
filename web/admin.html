@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Stationeer — Station admin</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/station.css">
+  <script src="/admin.js" defer></script>
+</head>
+<body class="admin-body">
+  <div class="admin-shell">
+    <section id="setup-view" class="auth-panel hidden" aria-labelledby="setup-title">
+      <span class="eyebrow">First-run setup</span>
+      <h1 id="setup-title">Build your station</h1>
+      <p class="muted">Enter the setup token generated in your <span class="mono">.env</span> file, then create the administrator account and station identity.</p>
+      <form id="setup-form" class="stack">
+        <label>Setup token
+          <input id="setup-token" name="token" type="password" autocomplete="off" required minlength="16" placeholder="SETUP_TOKEN from .env">
+        </label>
+        <div class="grid-2">
+          <label>Administrator username
+            <input id="setup-username" name="username" type="text" autocomplete="username" required minlength="3" maxlength="64" pattern="[A-Za-z0-9._-]+" placeholder="station-admin">
+          </label>
+          <label>Administrator password
+            <input id="setup-password" name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="256" placeholder="At least 12 characters">
+          </label>
+        </div>
+        <div class="grid-2">
+          <label>Station name
+            <input id="setup-station-name" name="stationName" type="text" required maxlength="100" value="My Station">
+          </label>
+          <label>Primary genre
+            <input id="setup-station-genre" name="stationGenre" type="text" maxlength="100" value="Various">
+          </label>
+        </div>
+        <label>Station description
+          <input id="setup-station-description" name="stationDescription" type="text" maxlength="400" value="Independent internet radio">
+        </label>
+        <label>Public station URL
+          <input id="setup-public-url" name="publicUrl" type="url" maxlength="500" placeholder="https://radio.example.com">
+        </label>
+        <button class="btn-primary" type="submit">Create station</button>
+      </form>
+    </section>
+
+    <section id="login-view" class="auth-panel hidden" aria-labelledby="login-title">
+      <span class="eyebrow">Station admin</span>
+      <h1 id="login-title">Sign in</h1>
+      <p class="muted">Manage the library, rotation, queue, and stream status.</p>
+      <form id="login-form" class="stack">
+        <label>Username
+          <input id="login-username" name="username" type="text" autocomplete="username" required>
+        </label>
+        <label>Password
+          <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+        </label>
+        <button class="btn-primary" type="submit">Sign in</button>
+      </form>
+      <p class="small muted top-gap"><a href="/">Back to the listener page</a></p>
+    </section>
+
+    <div id="app-view" class="hidden">
+      <header class="admin-header">
+        <div class="admin-title">
+          <span class="eyebrow">Station admin</span>
+          <strong id="admin-station-name">Stationeer</strong>
+          <span class="muted small">Signed in as <span id="admin-username" class="mono"></span></span>
+        </div>
+        <div class="row">
+          <a href="/" target="_blank" rel="noreferrer">Open listener page</a>
+          <button id="logout-button" class="btn-quiet" type="button">Sign out</button>
+        </div>
+      </header>
+
+      <div class="stat-grid" aria-label="Station status">
+        <div class="stat"><span>Public stream</span><strong id="stat-stream">Checking…</strong></div>
+        <div class="stat"><span>Live input</span><strong id="stat-live">Checking…</strong></div>
+        <div class="stat"><span>Queued items</span><strong id="stat-queue">—</strong></div>
+        <div class="stat"><span>Active tracks</span><strong id="stat-tracks">—</strong></div>
+        <div class="stat"><span>Scheduler</span><strong id="stat-scheduler">—</strong></div>
+      </div>
+
+      <nav class="tabs" aria-label="Admin sections">
+        <button class="tab is-active" type="button" data-tab="library">Library</button>
+        <button class="tab" type="button" data-tab="rotation">Rotation</button>
+        <button class="tab" type="button" data-tab="queue">Queue &amp; history</button>
+        <button class="tab" type="button" data-tab="station">Station</button>
+      </nav>
+
+      <section id="tab-library" class="tab-panel">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Add audio</h2>
+              <p class="muted small">Upload an audio file from your collection. Files are stored privately and played only through the station airchain.</p>
+            </div>
+          </div>
+          <form id="upload-form" class="stack">
+            <div class="form-grid">
+              <label class="span-2">Audio file
+                <input id="upload-file" name="file" type="file" accept=".mp3,.flac,.m4a,.aac,.ogg,.oga,.opus,.wav,audio/*" required>
+              </label>
+              <label>Genre
+                <input id="upload-genre" name="genre" type="text" maxlength="100" placeholder="Optional; read from file">
+              </label>
+              <label>Title override
+                <input id="upload-title" name="title" type="text" maxlength="250" placeholder="Optional; read from file">
+              </label>
+              <label>Artist override
+                <input id="upload-artist" name="artist" type="text" maxlength="250" placeholder="Optional; read from file">
+              </label>
+              <label>Album override
+                <input id="upload-album" name="album" type="text" maxlength="250" placeholder="Optional; read from file">
+              </label>
+              <label>Energy (1–100)
+                <input id="upload-energy" name="energy" type="number" min="1" max="100" step="1" placeholder="Optional">
+              </label>
+              <label>Rotation weight
+                <input id="upload-weight" name="rotation_weight" type="number" min="0.01" max="100" step="0.01" value="1">
+              </label>
+              <label>Tier
+                <select id="upload-tier" name="tier">
+                  <option>Power</option>
+                  <option>Heavy</option>
+                  <option selected>Medium</option>
+                  <option>Light</option>
+                  <option>Specialty</option>
+                  <option>Recurrent</option>
+                </select>
+              </label>
+            </div>
+            <div class="row">
+              <button class="btn-primary" type="submit">Upload and add to library</button>
+              <span class="muted small" id="upload-hint">MP3, FLAC, M4A/AAC, OGG/Opus, or WAV.</span>
+            </div>
+          </form>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Library</h2>
+              <p class="muted small">Inactive tracks stay in the database but are excluded from new queue generation.</p>
+            </div>
+            <button id="tracks-refresh" class="btn-quiet btn-small" type="button">Refresh</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Title</th><th>Artist</th><th>Genre</th><th>Length</th><th>Weight</th><th>Status</th><th>Plays</th><th>Actions</th></tr>
+              </thead>
+              <tbody id="tracks-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-rotation" class="tab-panel hidden">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Rotation blocks</h2>
+              <p class="muted small">Blocks determine which tracks are eligible at each minute of the week. Higher priority wins when blocks overlap. Blank genres allow every genre. Times use <span class="mono" id="rotation-timezone">UTC</span>.</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Block</th><th>Window</th><th>Days</th><th>Genres</th><th>Priority</th><th>Weight</th><th>State</th><th>Actions</th></tr>
+              </thead>
+              <tbody id="rotation-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2 id="rotation-form-title">Add rotation block</h2>
+          <form id="rotation-form" class="stack">
+            <input id="rotation-id" type="hidden">
+            <div class="form-grid">
+              <label>Block name
+                <input id="rotation-name" type="text" required maxlength="100" value="New block">
+              </label>
+              <label>Start time
+                <select id="rotation-start" required></select>
+              </label>
+              <label>End time
+                <select id="rotation-end" required></select>
+              </label>
+              <label>Genres (comma-separated, blank = all)
+                <input id="rotation-genres" type="text" placeholder="Rock, Jazz">
+              </label>
+              <label>Minimum energy
+                <input id="rotation-min-energy" type="number" min="1" max="100" step="1" placeholder="Any">
+              </label>
+              <label>Maximum energy
+                <input id="rotation-max-energy" type="number" min="1" max="100" step="1" placeholder="Any">
+              </label>
+              <label>Priority
+                <input id="rotation-priority" type="number" min="-100" max="100" step="1" value="0">
+              </label>
+              <label>Block weight
+                <input id="rotation-weight" type="number" min="0.01" max="100" step="0.01" value="1">
+              </label>
+              <label>Artist separation (minutes)
+                <input id="rotation-artist-gap" type="number" min="0" max="1440" step="1" value="60">
+              </label>
+              <label>Track gap (minutes)
+                <input id="rotation-track-gap" type="number" min="0" max="1440" step="1" value="120">
+              </label>
+              <div class="span-2">
+                <span class="muted small">Days</span>
+                <div class="days-row" id="rotation-days">
+                  <label class="day-check"><input type="checkbox" value="0" checked> Sun</label>
+                  <label class="day-check"><input type="checkbox" value="1" checked> Mon</label>
+                  <label class="day-check"><input type="checkbox" value="2" checked> Tue</label>
+                  <label class="day-check"><input type="checkbox" value="3" checked> Wed</label>
+                  <label class="day-check"><input type="checkbox" value="4" checked> Thu</label>
+                  <label class="day-check"><input type="checkbox" value="5" checked> Fri</label>
+                  <label class="day-check"><input type="checkbox" value="6" checked> Sat</label>
+                </div>
+              </div>
+              <label class="checkbox-line"><input id="rotation-enabled" type="checkbox" checked> Enabled</label>
+            </div>
+            <div class="row">
+              <button class="btn-primary" type="submit" id="rotation-submit">Add block</button>
+              <button class="btn-quiet hidden" type="button" id="rotation-cancel">Cancel edit</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <section id="tab-queue" class="tab-panel hidden">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Upcoming queue</h2>
+              <p class="muted small">Rebuilding removes unserved items beyond the protected lead window and regenerates the four-hour horizon.</p>
+            </div>
+            <div class="row">
+              <button id="queue-refresh" class="btn-quiet btn-small" type="button">Refresh</button>
+              <button id="queue-rebuild" class="btn-primary btn-small" type="button">Rebuild queue</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Starts</th><th>Track</th><th>Block</th><th>Length</th><th>State</th></tr></thead>
+              <tbody id="queue-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Recent plays</h2>
+              <p class="muted small">Playback reports arrive from Liquidsoap after a scheduled item starts on air.</p>
+            </div>
+            <button id="plays-refresh" class="btn-quiet btn-small" type="button">Refresh</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Started</th><th>Track</th><th>Artist</th><th>Source</th></tr></thead>
+              <tbody id="plays-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-station" class="tab-panel hidden">
+        <div class="panel">
+          <h2>Station identity</h2>
+          <p class="muted small">These values power the public station API and listener page. Stream encoder labels are configured in <span class="mono">.env</span> and require a service restart to change.</p>
+          <form id="station-form" class="stack">
+            <div class="form-grid">
+              <label>Station name
+                <input id="station-name-input" type="text" required maxlength="100">
+              </label>
+              <label>Genre
+                <input id="station-genre-input" type="text" maxlength="100">
+              </label>
+              <label class="span-2">Public URL
+                <input id="station-url-input" type="url" maxlength="500">
+              </label>
+              <label class="span-3">Description
+                <textarea id="station-description-input" rows="3" maxlength="400"></textarea>
+              </label>
+            </div>
+            <div class="row">
+              <button class="btn-primary" type="submit">Save station identity</button>
+              <span class="muted small">Timezone: <span class="mono" id="station-timezone">UTC</span></span>
+            </div>
+          </form>
+        </div>
+        <div class="panel">
+          <h2>Airchain notes</h2>
+          <div class="notice">
+            The public stream is intentionally delayed and served only by the backend. Icecast, Liquidsoap, and the Liquidsoap control port are not published directly. Live input uses the configured Harbor port; use a VPN or TLS TCP proxy for remote OBS connections.
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <dialog id="track-dialog" aria-labelledby="track-dialog-title">
+    <form id="track-edit-form" class="stack">
+      <h2 id="track-dialog-title">Edit track</h2>
+      <input id="edit-track-id" type="hidden">
+      <div class="grid-2">
+        <label>Title
+          <input id="edit-title" type="text" required maxlength="250">
+        </label>
+        <label>Artist
+          <input id="edit-artist" type="text" required maxlength="250">
+        </label>
+        <label>Album
+          <input id="edit-album" type="text" maxlength="250">
+        </label>
+        <label>Genre
+          <input id="edit-genre" type="text" maxlength="100">
+        </label>
+        <label>Energy (1–100)
+          <input id="edit-energy" type="number" min="1" max="100" step="1">
+        </label>
+        <label>Rotation weight
+          <input id="edit-weight" type="number" min="0.01" max="100" step="0.01" required>
+        </label>
+        <label>Tier
+          <select id="edit-tier">
+            <option>Power</option>
+            <option>Heavy</option>
+            <option>Medium</option>
+            <option>Light</option>
+            <option>Specialty</option>
+            <option>Recurrent</option>
+          </select>
+        </label>
+        <label class="checkbox-line"><input id="edit-active" type="checkbox"> Active in rotation</label>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn-quiet" type="button" id="track-dialog-cancel">Cancel</button>
+        <button class="btn-primary" type="submit">Save changes</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+</body>
+</html>
