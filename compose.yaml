@@ -76,6 +76,9 @@ services:
       LIQUIDSOAP_UPLOAD_DIR: /uploads
       ICECAST_URL: http://icecast:8000
       ICECAST_MOUNT: /stream
+      LIQUIDSOAP_HOST: liquidsoap
+      LIQUIDSOAP_TELNET_PORT: "1234"
+      LIQUIDSOAP_CONTROL_TIMEOUT_MS: "2000"
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?Run node scripts/init.mjs before docker compose up}
       SETUP_TOKEN: ${SETUP_TOKEN:?Run node scripts/init.mjs before docker compose up}
       PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-http://localhost:3738}

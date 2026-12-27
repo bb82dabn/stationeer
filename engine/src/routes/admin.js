@@ -15,6 +15,7 @@ import {
   validateTrackPatch
 } from '../validation.js';
 import { errorMessage, positiveId, requireAdmin } from './helpers.js';
+import { dropLiveSource } from '../liquidsoap.js';
 
 const ALLOWED_EXTENSIONS = new Set(['.mp3', '.flac', '.m4a', '.aac', '.ogg', '.oga', '.opus', '.wav']);
 
@@ -154,6 +155,27 @@ export function registerAdminRoutes(app, { db, config, scheduler, relay }) {
         live: scheduler.getLiveState(),
         nowPlaying: scheduler.getNowPlaying(now),
         timezone: config.stationTimeZone
+      };
+    });
+
+    admin.post('/api/admin/live/drop', async (_req, reply) => {
+      let controlResponse;
+      try {
+        controlResponse = await dropLiveSource(config);
+      } catch (err) {
+        app.log.warn({ err }, '[admin] live source drop failed');
+        return reply.code(502).send({
+          ok: false,
+          error: 'Liquidsoap control is unavailable. Live state was not changed.'
+        });
+      }
+      const now = Date.now();
+      scheduler.setLiveState(false, 'admin-drop', now);
+      return {
+        ok: true,
+        response: controlResponse,
+        live: scheduler.getLiveState(),
+        droppedAt: now
       };
     });
 

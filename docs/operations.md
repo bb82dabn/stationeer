@@ -35,6 +35,20 @@ Uploads are parsed with `music-metadata`; files whose duration cannot be determi
 
 Deleting a track removes its future scheduled rows and its audio file. A track that has been served to Liquidsoap but has not yet reported playback is protected from deletion and returns `409`.
 
+## On Air control and live-source drop
+
+The admin **On Air** tab is the broadcast control center. It shows the delayed public now-playing item, public stream readiness, current delayed relay listeners, live-input state, scheduler state, configured stream delay, the next items from the protected queue, and recent Liquidsoap playback reports.
+
+**Listeners** is the number of clients currently attached to the backend's stable relay. It is a live connection count, not a unique-visitor or historical analytics figure, and resets when the backend restarts.
+
+**Drop live source** is available while a live source is active. It sends `live.stop` to Liquidsoap over the private Compose `control` network and only reports success after Liquidsoap returns a complete, non-error response. On success the backend records a live-off event and automation returns to the stream. If the control socket is unavailable, times out, or returns `ERROR:`, the API returns `502` and leaves live state unchanged. The Liquidsoap control port (`1234`) must never be published.
+
+The backend reads these private control settings from Compose environment:
+
+- `LIQUIDSOAP_HOST` (default `liquidsoap`)
+- `LIQUIDSOAP_TELNET_PORT` (default `1234`)
+- `LIQUIDSOAP_CONTROL_TIMEOUT_MS` (default `2000`)
+
 ## Clocks
 
 A clock is a reusable, ordered sequence of **music** slots. Each slot can define:

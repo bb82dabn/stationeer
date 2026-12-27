@@ -11,7 +11,7 @@
     blocks: [],
     clocks: [],
     statusTimer: null,
-    activeTab: 'library'
+    activeTab: 'onair'
   };
 
   let toastTimer = null;
@@ -574,7 +574,58 @@
     }
   }
 
+  function miniItem(title, subtitle, meta) {
+    const item = document.createElement('div');
+    item.className = 'mini-item';
+    const main = document.createElement('div');
+    main.className = 'mini-main';
+    const titleEl = document.createElement('span');
+    titleEl.className = 'mini-title';
+    titleEl.textContent = title;
+    const subEl = document.createElement('span');
+    subEl.className = 'mini-sub';
+    subEl.textContent = subtitle;
+    main.append(titleEl, subEl);
+    const metaEl = document.createElement('span');
+    metaEl.className = 'mini-meta';
+    metaEl.textContent = meta;
+    item.append(main, metaEl);
+    return item;
+  }
+
+  function renderMiniQueue(rows) {
+    const container = $('onair-queue');
+    container.replaceChildren();
+    if (!rows.length) {
+      const empty = document.createElement('div');
+      empty.className = 'mini-empty';
+      empty.textContent = 'No upcoming tracks. Upload audio and rebuild the queue.';
+      container.appendChild(empty);
+      return;
+    }
+    for (const row of rows.slice(0, 6)) {
+      const slot = row.slotLabel ? `${row.slotLabel}${row.slotFallback ? ' (fallback)' : ''}` : (row.clockName || 'Free rotation');
+      container.appendChild(miniItem(row.title, `${row.artist} · ${slot}`, formatDate(row.scheduledStart)));
+    }
+  }
+
+  function renderMiniPlays(rows) {
+    const container = $('onair-plays');
+    container.replaceChildren();
+    if (!rows.length) {
+      const empty = document.createElement('div');
+      empty.className = 'mini-empty';
+      empty.textContent = 'No playback reported yet.';
+      container.appendChild(empty);
+      return;
+    }
+    for (const play of rows.slice(0, 6)) {
+      container.appendChild(miniItem(play.title, play.artist, formatDate(play.startedAt)));
+    }
+  }
+
   function renderQueue(rows) {
+    renderMiniQueue(rows);
     const body = $('queue-body');
     body.replaceChildren();
     if (!rows.length) {
@@ -604,6 +655,7 @@
   }
 
   function renderPlays(rows) {
+    renderMiniPlays(rows);
     const body = $('plays-body');
     body.replaceChildren();
     if (!rows.length) {
@@ -629,14 +681,38 @@
     const data = await api('/api/admin/status');
     state.station = data.station;
     const relay = data.relay || {};
-    $('stat-stream').textContent = relay.running && relay.primedAt && relay.lastChunkAt ? 'Ready' : relay.connecting ? 'Connecting' : 'Unavailable';
-    $('stat-live').textContent = data.live?.live ? 'Live input on air' : 'Automation';
+    const streamText = relay.running && relay.primedAt && relay.lastChunkAt ? 'Ready' : relay.connecting ? 'Connecting' : 'Unavailable';
+    const listeners = Number(relay.clients) || 0;
+    const isLive = Boolean(data.live?.live);
+    const scheduler = data.scheduler || {};
+    const schedulerText = scheduler.lastError ? 'Error' : scheduler.running ? 'Active' : scheduler.lastRun ? 'Run once' : 'Idle';
+
+    $('stat-stream').textContent = streamText;
+    $('stat-listeners').textContent = String(listeners);
+    $('stat-live').textContent = isLive ? 'Live input on air' : 'Automation';
     $('stat-queue').textContent = String(data.counts?.queued ?? 0);
     $('stat-tracks').textContent = `${data.counts?.activeTracks ?? 0} / ${data.counts?.tracks ?? 0}`;
-    const scheduler = data.scheduler || {};
-    $('stat-scheduler').textContent = scheduler.lastError ? 'Error' : scheduler.running ? 'Active' : scheduler.lastRun ? 'Run once' : 'Idle';
+    $('stat-scheduler').textContent = schedulerText;
     $('stat-scheduler').title = scheduler.lastError || (scheduler.lastRun ? `Last run ${new Date(scheduler.lastRun).toLocaleString()}` : '');
     $('admin-station-name').textContent = data.station?.name || 'Stationeer';
+
+    $('onair-stream').textContent = streamText;
+    $('onair-listeners').textContent = String(listeners);
+    $('onair-live').textContent = isLive ? 'Live source on air' : 'Automation';
+    $('onair-scheduler').textContent = schedulerText;
+    $('onair-delay').textContent = `${Math.round(Number(relay.delaySeconds) || 0)} seconds`;
+    $('onair-live-badge').textContent = isLive ? 'Live now' : 'Automation';
+    $('onair-live-badge').classList.toggle('live-badge', isLive);
+    $('live-drop-button').disabled = !isLive;
+
+    const now = data.nowPlaying;
+    if (now?.title) {
+      $('onair-now-title').textContent = now.title;
+      $('onair-now-artist').textContent = now.artist || '';
+    } else {
+      $('onair-now-title').textContent = 'Waiting for scheduled audio';
+      $('onair-now-artist').textContent = 'Scheduled audio has not reached the delayed public signal yet.';
+    }
   }
 
   async function loadStation() {
@@ -676,7 +752,7 @@
       if (!state.user || document.hidden) return;
       try {
         await refreshStatus();
-        if (state.activeTab === 'queue') {
+        if (state.activeTab === 'queue' || state.activeTab === 'onair') {
           await loadQueue();
           await loadPlays();
         }
@@ -694,7 +770,7 @@
     for (const tab of document.querySelectorAll('.tab')) {
       tab.classList.toggle('is-active', tab.dataset.tab === name);
     }
-    for (const panelName of ['library', 'clocks', 'rotation', 'queue', 'station']) {
+    for (const panelName of ['onair', 'library', 'clocks', 'rotation', 'queue', 'station']) {
       $(`tab-${panelName}`).classList.toggle('hidden', panelName !== name);
     }
     if (name === 'clocks') {
@@ -703,7 +779,8 @@
     if (name === 'rotation') {
       loadClocks().then(loadRotation).catch((err) => toast(errorText(err), 'error'));
     }
-    if (name === 'queue') {
+    if (name === 'queue' || name === 'onair') {
+      refreshStatus().catch(() => {});
       loadQueue().catch((err) => toast(errorText(err), 'error'));
       loadPlays().catch(() => {});
     }
@@ -785,6 +862,26 @@
 
     $('rotation-form').addEventListener('submit', saveRotation);
     $('rotation-cancel').addEventListener('click', resetRotationForm);
+
+    $('onair-refresh').addEventListener('click', () => {
+      Promise.all([loadQueue(), loadPlays(), refreshStatus()]).then(() => toast('Signal status refreshed.')).catch((err) => toast(errorText(err), 'error'));
+    });
+    for (const opener of document.querySelectorAll('[data-open-tab]')) {
+      opener.addEventListener('click', () => selectTab(opener.dataset.openTab));
+    }
+    $('live-drop-button').addEventListener('click', async () => {
+      if (!window.confirm('Drop the active live source and return to automation?')) return;
+      const button = $('live-drop-button');
+      button.disabled = true;
+      try {
+        await api('/api/admin/live/drop', { method: 'POST' });
+        toast('Live source dropped. Automation is returning to the stream.');
+        await Promise.all([refreshStatus(), loadQueue(), loadPlays()]);
+      } catch (err) {
+        toast(errorText(err), 'error');
+        await refreshStatus().catch(() => {});
+      }
+    });
 
     $('queue-refresh').addEventListener('click', () => {
       Promise.all([loadQueue(), loadPlays(), refreshStatus()]).then(() => toast('Queue refreshed.')).catch((err) => toast(errorText(err), 'error'));

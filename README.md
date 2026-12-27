@@ -12,6 +12,8 @@ Screenshots show the **Night Signal Radio** demo station running on Stationeer.
 
 ![Stationeer public listener page](docs/screenshots/listener.png)
 
+![Stationeer On Air broadcast control](docs/screenshots/admin-onair.png)
+
 | Library and upload | Clock editor |
 | --- | --- |
 | ![Stationeer library admin](docs/screenshots/admin-library.png) | ![Stationeer clock editor](docs/screenshots/admin-clocks.png) |
@@ -26,11 +28,12 @@ Screenshots show the **Night Signal Radio** demo station running on Stationeer.
 - Administrator login, database-backed sessions, CSRF protection, and rate-limited authentication
 - Audio upload and metadata parsing for MP3, FLAC, M4A/AAC, OGG/Opus, and WAV
 - Track editing, activation, deletion, and private audio storage
+- On Air broadcast control center with delayed now-playing, stream/listener/scheduler health, listener count, upcoming queue, recent plays, and fail-closed live-source drop
 - Reusable clocks with ordered music slots, per-slot genre/tier/energy filters, slot weights, duplication, and automatic fallback marking
 - Rotation blocks with time windows, weekdays, genre filters, energy filters, priorities, weights, artist/track separation, and optional clock assignment
 - A rolling scheduler that materializes a four-hour horizon, repeats clock slots in order, respects an eight-minute lead window, and never overwrites items already served to playout
 - Liquidsoap playout through private Icecast with backend track-change reporting
-- Optional OBS/Harbor live input with priority over automation
+- Optional OBS/Harbor live input with priority over automation and one-click return to automation from On Air
 - A delayed public stream at `/stream-stable` with delayed now-playing metadata
 - Health and readiness endpoints, SQLite backups, and a draft admin/listener interface
 

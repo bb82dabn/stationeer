@@ -76,6 +76,7 @@
 
       <div class="stat-grid" aria-label="Station status">
         <div class="stat"><span>Public stream</span><strong id="stat-stream">Checking…</strong></div>
+        <div class="stat"><span>Listeners</span><strong id="stat-listeners">0</strong></div>
         <div class="stat"><span>Live input</span><strong id="stat-live">Checking…</strong></div>
         <div class="stat"><span>Queued items</span><strong id="stat-queue">—</strong></div>
         <div class="stat"><span>Active tracks</span><strong id="stat-tracks">—</strong></div>
@@ -83,14 +84,77 @@
       </div>
 
       <nav class="tabs" aria-label="Admin sections">
-        <button class="tab is-active" type="button" data-tab="library">Library</button>
+        <button class="tab is-active" type="button" data-tab="onair">On Air</button>
+        <button class="tab" type="button" data-tab="library">Library</button>
         <button class="tab" type="button" data-tab="clocks">Clocks</button>
         <button class="tab" type="button" data-tab="rotation">Rotation</button>
         <button class="tab" type="button" data-tab="queue">Queue &amp; history</button>
         <button class="tab" type="button" data-tab="station">Station</button>
       </nav>
 
-      <section id="tab-library" class="tab-panel">
+      <section id="tab-onair" class="tab-panel">
+        <div class="onair-grid">
+          <div class="panel onair-now">
+            <div class="panel-head">
+              <div>
+                <span class="eyebrow">Broadcast control</span>
+                <h2>On air now</h2>
+              </div>
+              <span class="badge" id="onair-live-badge">Automation</span>
+            </div>
+            <h3 id="onair-now-title">Waiting for scheduled audio</h3>
+            <p class="muted" id="onair-now-artist">Now-playing metadata will appear here after the stream delay.</p>
+            <div class="row">
+              <button id="live-drop-button" class="btn-danger" type="button" disabled>Drop live source</button>
+              <button id="onair-refresh" class="btn-quiet" type="button">Refresh signal</button>
+            </div>
+            <div class="notice onair-note">
+              Live OBS input takes priority over automation. Connect a Harbor source to port <span class="mono">8005</span>, mount <span class="mono">/live</span>, using the <span class="mono">LIVE_PASSWORD</span> from <span class="mono">.env</span>. The control port is never published.
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Signal health</h2>
+                <p class="muted small">Live view of the airchain and public relay.</p>
+              </div>
+            </div>
+            <div class="health-list">
+              <div><span>Public stream</span><strong id="onair-stream">Checking…</strong></div>
+              <div><span>Delayed listeners</span><strong id="onair-listeners">0</strong></div>
+              <div><span>Live input</span><strong id="onair-live">Checking…</strong></div>
+              <div><span>Scheduler</span><strong id="onair-scheduler">—</strong></div>
+              <div><span>Stream delay</span><strong id="onair-delay">—</strong></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-2 onair-lists">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Coming up</h2>
+                <p class="muted small">The next scheduled tracks from the protected queue.</p>
+              </div>
+              <button class="btn-quiet btn-small" type="button" data-open-tab="queue">Full queue</button>
+            </div>
+            <div id="onair-queue" class="mini-list"></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Recently played</h2>
+                <p class="muted small">Playback reports received from Liquidsoap.</p>
+              </div>
+              <button class="btn-quiet btn-small" type="button" data-open-tab="queue">Play history</button>
+            </div>
+            <div id="onair-plays" class="mini-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-library" class="tab-panel hidden">
         <div class="panel">
           <div class="panel-head">
             <div>

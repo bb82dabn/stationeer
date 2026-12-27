@@ -112,7 +112,7 @@ For OBS on another machine, use one of:
 
 Never publish Liquidsoap's telnet control port (`1234`). It is intentionally left on the private Compose `control` network and has no authentication in Liquidsoap 2.2.x.
 
-Live input takes priority over automation and returns to automation when the Harbor source disconnects. The public now-playing state uses the same delayed timing as the public stream.
+Live input takes priority over automation and returns to automation when the Harbor source disconnects. The admin **On Air** tab shows live state and provides a guarded **Drop live source** control that asks Liquidsoap to disconnect the active Harbor client and return to automation. If Liquidsoap's private control socket is unavailable, the drop fails closed and live state is left unchanged. The public now-playing state uses the same delayed timing as the public stream.
 
 ## Upgrades
 
