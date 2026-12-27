@@ -18,7 +18,7 @@
       try { return localStorage.getItem('stationeer.admin.advanced') === '1'; } catch { return false; }
     })()
   };
-  const ADVANCED_TABS = ['clocks', 'queue'];
+  const ADVANCED_TABS = ['rotation', 'inbox', 'aidj', 'clocks', 'queue'];
 
   let toastTimer = null;
 
@@ -62,6 +62,14 @@
     $('setup-view').classList.toggle('hidden', name !== 'setup');
     $('login-view').classList.toggle('hidden', name !== 'login');
     $('app-view').classList.toggle('hidden', name !== 'app');
+    if (name === 'login') {
+      let remembered = '';
+      try { remembered = localStorage.getItem('stationeer.admin.username') || ''; } catch {}
+      if (remembered && !$('login-username').value) {
+        $('login-username').value = remembered;
+        setTimeout(() => $('login-password').focus(), 30);
+      }
+    }
   }
 
   function resetAuth() {
@@ -126,26 +134,23 @@
     const body = $('tracks-body');
     body.replaceChildren();
     if (!state.tracks.length) {
-      body.appendChild(emptyRow(8, 'No tracks yet. Upload audio above to start building the rotation.'));
+      body.appendChild(emptyRow(5, 'No songs yet. Drop songs above to get started.'));
       return;
     }
     for (const track of state.tracks) {
       const tr = document.createElement('tr');
       tr.appendChild(cell(track.title));
       tr.appendChild(cell(track.artist));
-      tr.appendChild(cell(track.genre || '—'));
       tr.appendChild(cell(formatDuration(track.durationSeconds)));
-      tr.appendChild(cell(String(track.rotationWeight)));
       const statusCell = document.createElement('td');
-      statusCell.appendChild(badge(track.active ? 'Active' : 'Inactive', track.active ? 'good' : ''));
+      statusCell.appendChild(badge(track.active ? 'On' : 'Off', track.active ? 'good' : ''));
       tr.appendChild(statusCell);
-      tr.appendChild(cell(String(track.playCount)));
       const actions = document.createElement('td');
       const row = document.createElement('div');
       row.className = 'row';
       row.appendChild(button('Edit', 'btn-small btn-quiet', () => openTrackDialog(track)));
-      row.appendChild(button(track.active ? 'Pause' : 'Activate', 'btn-small btn-quiet', () => toggleTrack(track)));
-      row.appendChild(button('Delete', 'btn-small btn-danger', () => deleteTrack(track)));
+      row.appendChild(button(track.active ? 'Turn off' : 'Turn on', 'btn-small btn-quiet', () => toggleTrack(track)));
+      row.appendChild(button('Remove', 'btn-small btn-danger', () => deleteTrack(track)));
       actions.appendChild(row);
       tr.appendChild(actions);
       body.appendChild(tr);
@@ -190,7 +195,7 @@
         }
       });
       $('track-dialog').close();
-      toast('Track updated and future queue refreshed.');
+      toast('Song saved.');
       await Promise.all([loadTracks(), loadQueue(), refreshStatus()]);
     } catch (err) {
       toast(errorText(err), 'error');
@@ -200,7 +205,7 @@
   async function toggleTrack(track) {
     try {
       await api(`/api/admin/tracks/${track.id}`, { method: 'PATCH', body: { active: !track.active } });
-      toast(track.active ? 'Track paused.' : 'Track activated.');
+      toast(track.active ? 'Song turned off. It will not play until you turn it back on.' : 'Song is back on.');
       await Promise.all([loadTracks(), loadQueue(), refreshStatus()]);
     } catch (err) {
       toast(errorText(err), 'error');
@@ -208,37 +213,85 @@
   }
 
   async function deleteTrack(track) {
-    if (!window.confirm(`Delete "${track.title}" and its audio file? This cannot be undone.`)) return;
+    if (!window.confirm(`Remove "${track.title}" from your library? This cannot be undone.`)) return;
     try {
       await api(`/api/admin/tracks/${track.id}`, { method: 'DELETE' });
-      toast('Track deleted.');
+      toast('Song removed.');
       await Promise.all([loadTracks(), loadQueue(), refreshStatus()]);
     } catch (err) {
       toast(errorText(err), 'error');
     }
   }
 
-  async function uploadTrack(event) {
-    event.preventDefault();
-    const form = $('upload-form');
-    const submit = form.querySelector('button[type="submit"]');
-    const formData = new FormData(form);
-    submit.disabled = true;
-    submit.textContent = 'Uploading…';
-    try {
-      const data = await api('/api/admin/tracks', { method: 'POST', formData });
-      form.reset();
-      $('upload-weight').value = '1';
-      $('upload-tier').value = 'Medium';
-      const generated = data.queue?.generated;
-      toast(`Added "${data.track.title}".${Number.isFinite(generated) ? ` Queue regenerated with ${generated} upcoming item${generated === 1 ? '' : 's'}.` : ''}`);
-      await Promise.all([loadTracks(), loadQueue(), refreshStatus()]);
-    } catch (err) {
-      toast(errorText(err), 'error');
-    } finally {
-      submit.disabled = false;
-      submit.textContent = 'Upload and add to library';
+  async function uploadFiles(fileList) {
+    const files = [...fileList];
+    if (!files.length) return;
+    const choose = $('choose-songs-button');
+    const progress = $('upload-progress');
+    choose.disabled = true;
+    progress.className = 'drop-progress';
+    let added = 0;
+    const errors = [];
+    for (let index = 0; index < files.length; index++) {
+      const file = files[index];
+      progress.textContent = `Adding ${index + 1} of ${files.length}: ${file.name}`;
+      const formData = new FormData();
+      formData.append('file', file, file.name);
+      try {
+        await api('/api/admin/tracks', { method: 'POST', formData });
+        added += 1;
+      } catch (err) {
+        errors.push(`${file.name}: ${errorText(err)}`);
+      }
     }
+    choose.disabled = false;
+    $('upload-files').value = '';
+    if (errors.length) {
+      progress.className = 'drop-progress error';
+      progress.textContent = `${added ? `Added ${added} song${added === 1 ? '' : 's'}. ` : ''}${errors.length} file${errors.length === 1 ? '' : 's'} skipped. ${errors[0]}`;
+      toast(added ? `Added ${added}, skipped ${errors.length}.` : 'Those songs could not be added.', 'error');
+    } else {
+      progress.className = 'drop-progress good';
+      progress.textContent = `Added ${added} song${added === 1 ? '' : 's'}. Your station will play ${added === 1 ? 'it' : 'them'} soon.`;
+      toast(`Added ${added} song${added === 1 ? '' : 's'}.`);
+    }
+    await Promise.all([loadTracks(), loadQueue(), refreshStatus()]);
+  }
+
+  function bindDropZone() {
+    const zone = $('drop-zone');
+    const input = $('upload-files');
+    const choose = $('choose-songs-button');
+    choose.addEventListener('click', (event) => {
+      event.stopPropagation();
+      input.click();
+    });
+    zone.addEventListener('click', (event) => {
+      if (event.target.closest('button')) return;
+      input.click();
+    });
+    zone.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        input.click();
+      }
+    });
+    input.addEventListener('change', () => uploadFiles(input.files));
+    for (const name of ['dragenter', 'dragover']) {
+      zone.addEventListener(name, (event) => {
+        event.preventDefault();
+        zone.classList.add('dragging');
+      });
+    }
+    for (const name of ['dragleave', 'drop']) {
+      zone.addEventListener(name, (event) => {
+        event.preventDefault();
+        zone.classList.remove('dragging');
+      });
+    }
+    zone.addEventListener('drop', (event) => {
+      if (event.dataTransfer?.files?.length) uploadFiles(event.dataTransfer.files);
+    });
   }
 
   function populateTimeSelects() {
@@ -734,8 +787,9 @@
     $('onair-live').textContent = isLive ? 'Live source on air' : 'Automation';
     $('onair-scheduler').textContent = schedulerText;
     $('onair-delay').textContent = `${Math.round(Number(relay.delaySeconds) || 0)} seconds`;
-    $('onair-live-badge').textContent = isLive ? 'Live now' : 'Automation';
+    $('onair-live-badge').textContent = isLive ? 'Live now' : 'Automatic';
     $('onair-live-badge').classList.toggle('live-badge', isLive);
+    $('live-drop-button').classList.toggle('hidden', !isLive);
     $('live-drop-button').disabled = !isLive;
 
     const now = data.nowPlaying;
@@ -764,19 +818,21 @@
       },
       queue: {
         done: Number(counts.queued) > 0,
-        detail: Number(counts.queued) > 0 ? `${counts.queued} upcoming item${counts.queued === 1 ? '' : 's'} scheduled.` : 'Add music and turn on a schedule block.'
+        detail: Number(counts.queued) > 0 ? 'Your songs will play by themselves.' : 'Press Fix it and we will set everything up.'
       },
       stream: {
         done: streamReady,
         detail: streamReady ? 'Your public stream is ready.' : relay.connecting ? 'Stream is warming up — this takes about 30 seconds.' : 'The stream is not ready yet.'
       }
     };
-    let doneCount = 0;
-    for (const [key, check] of Object.entries(checks)) {
+    const entries = Object.entries(checks);
+    const doneCount = entries.filter(([, check]) => check.done).length;
+    const nextKey = entries.find(([, check]) => !check.done)?.[0] || null;
+    for (const [key, check] of entries) {
       const el = document.querySelector(`[data-check="${key}"]`);
       if (!el) continue;
-      if (check.done) doneCount += 1;
       el.classList.toggle('done', check.done);
+      el.classList.toggle('next', key === nextKey);
       const detail = el.querySelector('.check-detail');
       if (detail) detail.textContent = check.detail;
     }
@@ -785,6 +841,10 @@
       progress.textContent = `${doneCount} of 4 done`;
       progress.className = `badge ${doneCount === 4 ? 'good' : 'warn'}`;
     }
+    const complete = doneCount === 4;
+    $('setup-complete')?.classList.toggle('hidden', !complete);
+    $('home-live-area')?.classList.toggle('hidden', !complete);
+    document.querySelector('.start-here')?.classList.toggle('hidden', complete);
   }
 
   async function loadStation() {
@@ -812,7 +872,7 @@
       });
       state.station = data.station;
       $('admin-station-name').textContent = data.station.name;
-      toast('Station identity saved. The listener page updates on its next refresh.');
+      toast('Station saved. Your listener page will update in a moment.');
     } catch (err) {
       toast(errorText(err), 'error');
     }
@@ -1152,6 +1212,20 @@
     }
   }
 
+  async function fixStation() {
+    const buttons = [...document.querySelectorAll('[data-action="fix-station"]')];
+    for (const btn of buttons) btn.disabled = true;
+    try {
+      const data = await api('/api/admin/recover', { method: 'POST' });
+      toast(data.message || 'Station checked.', data.ok ? 'good' : 'error');
+      await Promise.all([refreshStatus(), loadTracks(), loadRotation(), loadQueue(), loadPlays()]);
+    } catch (err) {
+      toast(errorText(err), 'error');
+    } finally {
+      for (const btn of buttons) btn.disabled = false;
+    }
+  }
+
   function startPolling() {
     if (state.statusTimer) clearInterval(state.statusTimer);
     state.statusTimer = setInterval(async () => {
@@ -1170,15 +1244,26 @@
     try { localStorage.setItem('stationeer.admin.advanced', state.showAdvanced ? '1' : '0'); } catch {}
   }
 
+  function updateStatVisibility() {
+    const grid = $('stat-grid');
+    if (!grid) return;
+    grid.classList.toggle('hidden', !state.showAdvanced && state.activeTab !== 'onair');
+  }
+
   function updateNavVisibility() {
     for (const tab of document.querySelectorAll('.tab-advanced')) {
       tab.classList.toggle('hidden', !state.showAdvanced);
     }
+    for (const element of document.querySelectorAll('.advanced-only')) {
+      element.classList.toggle('hidden', !state.showAdvanced);
+    }
+    document.body.classList.toggle('advanced-mode', state.showAdvanced);
     const toggle = $('advanced-toggle');
     if (toggle) {
       toggle.textContent = state.showAdvanced ? 'Hide advanced' : 'Show advanced';
       toggle.setAttribute('aria-pressed', state.showAdvanced ? 'true' : 'false');
     }
+    updateStatVisibility();
   }
 
   function setAdvanced(show) {
@@ -1200,6 +1285,7 @@
       updateNavVisibility();
     }
     state.activeTab = name;
+    updateStatVisibility();
     for (const tab of document.querySelectorAll('.tab')) {
       tab.classList.toggle('is-active', tab.dataset.tab === name);
     }
@@ -1244,12 +1330,13 @@
         });
         state.user = data.user;
         state.csrfToken = data.csrfToken;
+        try { localStorage.setItem('stationeer.admin.username', data.user.username); } catch {}
         $('admin-username').textContent = data.user.username;
         $('setup-form').reset();
         showView('app');
         await loadAll();
         startPolling();
-        toast('Station created. Add audio to the library to build the first queue.');
+        toast('Station created. Add some songs to get started.');
       } catch (err) {
         toast(errorText(err), 'error');
       }
@@ -1258,12 +1345,14 @@
     $('login-form').addEventListener('submit', async (event) => {
       event.preventDefault();
       try {
+        const username = $('login-username').value;
         const data = await api('/api/login', {
           method: 'POST',
-          body: { username: $('login-username').value, password: $('login-password').value }
+          body: { username, password: $('login-password').value }
         });
         state.user = data.user;
         state.csrfToken = data.csrfToken;
+        try { localStorage.setItem('stationeer.admin.username', data.user.username); } catch {}
         $('admin-username').textContent = data.user.username;
         $('login-form').reset();
         showView('app');
@@ -1289,7 +1378,7 @@
       tab.addEventListener('click', () => selectTab(tab.dataset.tab));
     }
 
-    $('upload-form').addEventListener('submit', uploadTrack);
+    bindDropZone();
     $('tracks-refresh').addEventListener('click', () => loadTracks().catch((err) => toast(errorText(err), 'error')));
     $('track-edit-form').addEventListener('submit', saveTrackEdit);
     $('track-dialog-cancel').addEventListener('click', () => $('track-dialog').close());
@@ -1320,13 +1409,16 @@
     for (const opener of document.querySelectorAll('[data-open-tab]')) {
       opener.addEventListener('click', () => selectTab(opener.dataset.openTab));
     }
+    for (const fixButton of document.querySelectorAll('[data-action="fix-station"]')) {
+      fixButton.addEventListener('click', fixStation);
+    }
     $('live-drop-button').addEventListener('click', async () => {
-      if (!window.confirm('Drop the active live source and return to automation?')) return;
+      if (!window.confirm('Stop the live show and go back to automatic music?')) return;
       const button = $('live-drop-button');
       button.disabled = true;
       try {
         await api('/api/admin/live/drop', { method: 'POST' });
-        toast('Live source dropped. Automation is returning to the stream.');
+        toast('Live show stopped. Back to automatic music.');
         await Promise.all([refreshStatus(), loadQueue(), loadPlays()]);
       } catch (err) {
         toast(errorText(err), 'error');

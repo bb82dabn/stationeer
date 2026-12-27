@@ -29,7 +29,7 @@ Screenshots show the **Night Signal Radio** demo station running on Stationeer.
 ## What works in this vertical slice
 
 - First-run setup with a generated one-time token and no default password
-- Beginner-friendly admin with a four-step Home checklist, plain-language forms, optional fields tucked behind “Advanced”, and advanced tabs hidden until requested
+- Beginner-friendly admin with only **Home**, **Music**, and **Settings** up front, a guided four-step checklist, drag-and-drop multi-song uploads, plain-language labels, a **Fix my station** recovery button, and all other tabs/fields behind **Show advanced**
 - Administrator login, database-backed sessions, CSRF protection, and rate-limited authentication
 - Audio upload and metadata parsing for MP3, FLAC, M4A/AAC, OGG/Opus, and WAV, with SHA-256 duplicate detection
 - Track editing, activation, deletion, and private audio storage
@@ -64,13 +64,14 @@ docker compose up -d --build
 grep '^SETUP_TOKEN=' .env
 ```
 
-Open <http://localhost:3738/admin>, enter the setup token, create the administrator account, and give the station a name. Then follow the **Home** checklist:
+Open <http://localhost:3738/admin>, paste the setup token, choose a password, and name your station. Then follow the **Home** checklist:
 
-1. Add an audio file in **Music**.
-2. Leave the default **Always On** schedule block enabled under **Schedule**.
-3. Open <http://localhost:3738> and press **Listen**.
+1. Drop one or more songs into **Music** (or choose them).
+2. Open <http://localhost:3738> and press **Listen**.
 
-Clocks, the full queue, advanced scheduling, voice setup, and import connection details are still available under **Show advanced** and the collapsed optional panels.
+Songs play automatically once added. If anything looks stuck, press **Fix my station** on Home.
+
+Schedule, Inbox, AI DJ, Clocks, and Queue are available under **Show advanced**. Optional fields and provider details stay inside collapsed panels.
 
 The stream takes up to about 40 seconds to become ready after startup: Liquidsoap starts, connects to Icecast, and the backend fills the configured delay window.
 
@@ -140,11 +141,11 @@ Mount or copy audio into `data/import/`. Files under `data/import/lidarr/` are t
 - copies approved files into Stationeer's own library and rebuilds the queue
 - leaves the source file untouched
 
-The **Inbox** tab also stores a Lidarr URL and API key for a live connection test (`GET /api/v1/system/status`). The API key is encrypted at rest and never returned by the API. Stationeer never handles indexers, download clients, or deletion of Lidarr media.
+The **Inbox** tab (under **Show advanced**) also stores a Lidarr URL and API key for a live connection test (`GET /api/v1/system/status`). The API key is encrypted at rest and never returned by the API. Stationeer never handles indexers, download clients, or deletion of Lidarr media.
 
 ## AI DJ / Station Voice
 
-The **AI DJ** tab configures one station voice:
+The **AI DJ** tab (under **Show advanced**) configures one station voice:
 
 - **Script mode:** safe templates (no LLM required) or an OpenAI-compatible chat endpoint with automatic fallback to templates.
 - **TTS provider:** OpenAI-compatible `/v1/audio/speech` or Stationeer self-hosted `/synthesize`.

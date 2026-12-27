@@ -180,6 +180,78 @@ export function registerAdminRoutes(app, { db, config, scheduler, relay }) {
       };
     });
 
+    admin.post('/api/admin/recover', async (_req, reply) => {
+      const now = Date.now();
+      const activeTracks = Number(db.prepare(`
+        SELECT COUNT(*) AS n FROM tracks WHERE active = 1 AND source_type != 'ai_voice'
+      `).get().n);
+      if (!activeTracks) {
+        return reply.send({
+          ok: false,
+          action: 'no_music',
+          message: 'Add some music first, then press Fix my station again.'
+        });
+      }
+      const repairs = [];
+      const clockId = db.prepare('SELECT id FROM clocks ORDER BY id LIMIT 1').get()?.id ?? null;
+      let blocks = db.prepare('SELECT * FROM rotation_blocks ORDER BY priority DESC, id ASC').all();
+      if (!blocks.length) {
+        db.prepare(`
+          INSERT INTO rotation_blocks
+            (name, start_minute, end_minute, days_of_week, genres_json, priority, weight,
+             artist_separation_minutes, track_gap_minutes, clock_id, enabled, created_at, updated_at)
+          VALUES ('Always On', 0, 1440, '0,1,2,3,4,5,6', '[]', 0, 1, 60, 120, ?, 1, ?, ?)
+        `).run(clockId, now, now);
+        blocks = db.prepare('SELECT * FROM rotation_blocks ORDER BY priority DESC, id ASC').all();
+        repairs.push('Created an automatic schedule');
+      }
+      if (!blocks.some((block) => Number(block.enabled) === 1)) {
+        const chosen = blocks.find((block) => block.name === 'Always On') || blocks[0];
+        db.prepare('UPDATE rotation_blocks SET enabled = 1, updated_at = ? WHERE id = ?').run(now, chosen.id);
+        repairs.push('Turned automatic play back on');
+      }
+
+      const countQueued = () => Number(db.prepare(`
+        SELECT COUNT(*) AS n FROM schedule_runs
+         WHERE channel_id = ? AND played_at IS NULL AND skipped_at IS NULL AND scheduled_end > ?
+      `).get(config.channelId, now).n);
+
+      let queueResult = scheduler.rebuildQueue(now);
+      let queued = countQueued();
+      if (queued === 0) {
+        const always = db.prepare("SELECT id FROM rotation_blocks WHERE name = 'Always On' ORDER BY id LIMIT 1").get();
+        if (always) {
+          db.prepare(`
+            UPDATE rotation_blocks
+               SET enabled = 1, start_minute = 0, end_minute = 1440,
+                   days_of_week = '0,1,2,3,4,5,6', genres_json = '[]',
+                   min_energy = NULL, max_energy = NULL, clock_id = NULL, updated_at = ?
+             WHERE id = ?
+          `).run(now, always.id);
+        } else {
+          db.prepare(`
+            INSERT INTO rotation_blocks
+              (name, start_minute, end_minute, days_of_week, genres_json, priority, weight,
+               artist_separation_minutes, track_gap_minutes, clock_id, enabled, created_at, updated_at)
+            VALUES ('Always On', 0, 1440, '0,1,2,3,4,5,6', '[]', 0, 1, 60, 120, NULL, 1, ?, ?)
+          `).run(now, now);
+        }
+        repairs.push('Reset the default schedule so all music can play');
+        queueResult = scheduler.rebuildQueue(now);
+        queued = countQueued();
+      }
+      return {
+        ok: queued > 0,
+        action: 'repaired',
+        repairs,
+        queued,
+        generated: queueResult.generated,
+        message: queued > 0
+          ? 'Your station is playing again. Give the stream up to 30 seconds to catch up.'
+          : 'Could not find music to play yet. Add another song and try again.'
+      };
+    });
+
     admin.get('/api/admin/station', async (_req, reply) => {
       reply.header('Cache-Control', 'no-store');
       return { station: getStationSettings(db, config), timezone: config.stationTimeZone };
@@ -231,18 +303,18 @@ export function registerAdminRoutes(app, { db, config, scheduler, relay }) {
         if (!fileSeen || !tempPath) return reply.code(400).send({ error: 'No audio file was uploaded' });
         const ext = extname(originalName).toLowerCase();
         if (!ALLOWED_EXTENSIONS.has(ext)) {
-          return reply.code(400).send({ error: `Unsupported audio extension. Allowed: ${[...ALLOWED_EXTENSIONS].join(', ')}` });
+          return reply.code(400).send({ error: 'That file type is not supported. Try MP3, WAV, FLAC, M4A, OGG, or Opus.' });
         }
 
         let metadata;
         try {
           metadata = await parseFile(tempPath, { duration: true });
         } catch {
-          return reply.code(400).send({ error: 'The uploaded file is not readable audio' });
+          return reply.code(400).send({ error: 'That file does not look like a song we can play.' });
         }
         const duration = Number(metadata.format?.duration);
         if (!Number.isFinite(duration) || duration <= 0) {
-          return reply.code(400).send({ error: 'Could not determine the audio duration' });
+          return reply.code(400).send({ error: 'That file does not look like a song we can play.' });
         }
 
         let energy = null;
@@ -269,7 +341,7 @@ export function registerAdminRoutes(app, { db, config, scheduler, relay }) {
         const duplicate = db.prepare('SELECT id, title, artist FROM tracks WHERE content_hash = ?').get(contentHash);
         if (duplicate) {
           return reply.code(409).send({
-            error: `This audio file is already in the library as "${duplicate.title}" by ${duplicate.artist}`,
+            error: `You already added this song as "${duplicate.title}" by ${duplicate.artist}.`,
             trackId: duplicate.id
           });
         }

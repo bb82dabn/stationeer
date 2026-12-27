@@ -14,34 +14,39 @@
     <section id="setup-view" class="auth-panel hidden" aria-labelledby="setup-title">
       <span class="eyebrow">First-run setup</span>
       <h1 id="setup-title">Build your station</h1>
-      <p class="muted">Enter the setup token generated in your <span class="mono">.env</span> file, then create the administrator account and station identity.</p>
+      <p class="muted">Paste the setup token from your <span class="mono">.env</span> file, choose a password, and name your station. That is all you need to start.</p>
       <form id="setup-form" class="stack">
         <label>Setup token
           <input id="setup-token" name="token" type="password" autocomplete="off" required minlength="16" placeholder="SETUP_TOKEN from .env">
         </label>
-        <div class="grid-2">
-          <label>Administrator username
-            <input id="setup-username" name="username" type="text" autocomplete="username" required minlength="3" maxlength="64" pattern="[A-Za-z0-9._-]+" placeholder="station-admin">
-          </label>
-          <label>Administrator password
-            <input id="setup-password" name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="256" placeholder="At least 12 characters">
-          </label>
-        </div>
-        <div class="grid-2">
-          <label>Station name
-            <input id="setup-station-name" name="stationName" type="text" required maxlength="100" value="My Station">
-          </label>
-          <label>Primary genre
-            <input id="setup-station-genre" name="stationGenre" type="text" maxlength="100" value="Various">
-          </label>
-        </div>
-        <label>Station description
-          <input id="setup-station-description" name="stationDescription" type="text" maxlength="400" value="Independent internet radio">
+        <details class="advanced-box">
+          <summary>Where do I find the setup token?</summary>
+          <p class="muted small">In the Stationeer folder, run <span class="mono">grep '^SETUP_TOKEN=' .env</span> and copy the value after the equals sign.</p>
+        </details>
+        <label>Choose a password
+          <input id="setup-password" name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="256" placeholder="At least 12 characters">
         </label>
-        <label>Public station URL
-          <input id="setup-public-url" name="publicUrl" type="url" maxlength="500" placeholder="https://radio.example.com">
+        <label>Station name
+          <input id="setup-station-name" name="stationName" type="text" required maxlength="100" value="My Station">
         </label>
-        <button class="btn-primary" type="submit">Create station</button>
+        <details class="advanced-box">
+          <summary>More setup options</summary>
+          <div class="grid-2">
+            <label>Admin username
+              <input id="setup-username" name="username" type="text" autocomplete="username" required minlength="3" maxlength="64" pattern="[A-Za-z0-9._-]+" value="admin">
+            </label>
+            <label>Primary genre
+              <input id="setup-station-genre" name="stationGenre" type="text" maxlength="100" value="Various">
+            </label>
+            <label class="span-2">Station description
+              <input id="setup-station-description" name="stationDescription" type="text" maxlength="400" value="Independent internet radio">
+            </label>
+            <label class="span-2">Public station address (optional)
+              <input id="setup-public-url" name="publicUrl" type="url" maxlength="500" placeholder="https://radio.example.com">
+            </label>
+          </div>
+        </details>
+        <button class="btn-primary" type="submit">Create my station</button>
       </form>
     </section>
 
@@ -74,22 +79,22 @@
         </div>
       </header>
 
-      <div class="stat-grid" aria-label="Station status">
-        <div class="stat"><span>Stream</span><strong id="stat-stream">Checking…</strong></div>
-        <div class="stat"><span>Listeners</span><strong id="stat-listeners">0</strong></div>
-        <div class="stat"><span>Live show</span><strong id="stat-live">Checking…</strong></div>
-        <div class="stat"><span>Upcoming</span><strong id="stat-queue">—</strong></div>
-        <div class="stat"><span>Music</span><strong id="stat-tracks">—</strong></div>
-        <div class="stat"><span>Scheduler</span><strong id="stat-scheduler">—</strong></div>
+      <div class="stat-grid" id="stat-grid" aria-label="Station status">
+        <div class="stat"><span>Station</span><strong id="stat-stream">Checking…</strong></div>
+        <div class="stat"><span>People listening</span><strong id="stat-listeners">0</strong></div>
+        <div class="stat"><span>Songs</span><strong id="stat-tracks">—</strong></div>
+        <div class="stat advanced-only hidden"><span>Live show</span><strong id="stat-live">Checking…</strong></div>
+        <div class="stat advanced-only hidden"><span>Upcoming</span><strong id="stat-queue">—</strong></div>
+        <div class="stat advanced-only hidden"><span>Scheduler</span><strong id="stat-scheduler">—</strong></div>
       </div>
 
       <nav class="tabs" aria-label="Admin sections">
         <button class="tab is-active" type="button" data-tab="onair">Home</button>
         <button class="tab" type="button" data-tab="library">Music</button>
-        <button class="tab" type="button" data-tab="rotation">Schedule</button>
-        <button class="tab" type="button" data-tab="inbox">Inbox</button>
-        <button class="tab" type="button" data-tab="aidj">AI DJ</button>
         <button class="tab" type="button" data-tab="station">Settings</button>
+        <button class="tab tab-advanced hidden" type="button" data-tab="rotation">Schedule</button>
+        <button class="tab tab-advanced hidden" type="button" data-tab="inbox">Inbox</button>
+        <button class="tab tab-advanced hidden" type="button" data-tab="aidj">AI DJ</button>
         <button class="tab tab-advanced hidden" type="button" data-tab="clocks">Clocks</button>
         <button class="tab tab-advanced hidden" type="button" data-tab="queue">Queue</button>
         <button class="nav-advanced btn-quiet btn-small" type="button" id="advanced-toggle" aria-pressed="false">Show advanced</button>
@@ -118,8 +123,8 @@
             </div>
             <div class="check-item" data-check="queue">
               <span class="check-icon" aria-hidden="true">✓</span>
-              <div class="check-main"><span class="check-title">Build the schedule</span><span class="check-detail">Music rotates automatically once a block is on.</span></div>
-              <button class="btn-small btn-quiet" type="button" data-open-tab="rotation">Schedule</button>
+              <div class="check-main"><span class="check-title">Automatic play is on</span><span class="check-detail">Your songs will play by themselves.</span></div>
+              <button class="btn-small btn-quiet" type="button" data-action="fix-station">Fix it</button>
             </div>
             <div class="check-item" data-check="stream">
               <span class="check-icon" aria-hidden="true">✓</span>
@@ -129,63 +134,75 @@
           </div>
         </div>
 
-        <div class="onair-grid">
-          <div class="panel onair-now">
-            <div class="panel-head">
-              <div>
-                <span class="eyebrow">Broadcast control</span>
-                <h2>On air now</h2>
-              </div>
-              <span class="badge" id="onair-live-badge">Automation</span>
-            </div>
-            <h3 id="onair-now-title">Waiting for scheduled audio</h3>
-            <p class="muted" id="onair-now-artist">Now-playing metadata will appear here after the stream delay.</p>
-            <div class="row">
-              <button id="live-drop-button" class="btn-danger" type="button" disabled>Drop live source</button>
-              <button id="onair-refresh" class="btn-quiet" type="button">Refresh signal</button>
-            </div>
-            <div class="notice onair-note">
-              Live OBS input takes priority over automation. Connect a Harbor source to port <span class="mono">8005</span>, mount <span class="mono">/live</span>, using the <span class="mono">LIVE_PASSWORD</span> from <span class="mono">.env</span>. The control port is never published.
-            </div>
-          </div>
-
-          <div class="panel">
-            <div class="panel-head">
-              <div>
-                <h2>Signal health</h2>
-                <p class="muted small">Live view of the airchain and public relay.</p>
-              </div>
-            </div>
-            <div class="health-list">
-              <div><span>Public stream</span><strong id="onair-stream">Checking…</strong></div>
-              <div><span>Delayed listeners</span><strong id="onair-listeners">0</strong></div>
-              <div><span>Live input</span><strong id="onair-live">Checking…</strong></div>
-              <div><span>Scheduler</span><strong id="onair-scheduler">—</strong></div>
-              <div><span>Stream delay</span><strong id="onair-delay">—</strong></div>
-            </div>
+        <div class="panel setup-complete hidden" id="setup-complete">
+          <div class="row">
+            <span class="badge good">Setup complete</span>
+            <strong>Your station is ready.</strong>
+            <span class="muted small">Add more songs anytime.</span>
+            <button class="btn-small btn-quiet" type="button" data-open-tab="library">Add music</button>
           </div>
         </div>
 
-        <div class="grid-2 onair-lists">
-          <div class="panel">
-            <div class="panel-head">
-              <div>
-                <h2>Coming up</h2>
-                <p class="muted small">The next scheduled tracks from the protected queue.</p>
+        <div id="home-live-area" class="hidden">
+          <div class="onair-grid">
+            <div class="panel onair-now">
+              <div class="panel-head">
+                <div>
+                  <span class="eyebrow">On air</span>
+                  <h2>Playing now</h2>
+                </div>
+                <span class="badge" id="onair-live-badge">Automation</span>
               </div>
-              <button class="btn-quiet btn-small" type="button" data-open-tab="queue">Full queue</button>
+              <h3 id="onair-now-title">Waiting for scheduled audio</h3>
+              <p class="muted" id="onair-now-artist">Now-playing metadata will appear here after the stream delay.</p>
+              <div class="row">
+                <button id="fix-station-button" class="btn-primary" type="button" data-action="fix-station">Fix my station</button>
+                <button id="live-drop-button" class="btn-danger hidden" type="button">Stop live show</button>
+                <button id="onair-refresh" class="btn-quiet advanced-only hidden" type="button">Refresh signal</button>
+              </div>
+              <div class="notice onair-note advanced-only hidden">
+                Live OBS input takes priority over automation. Connect a Harbor source to port <span class="mono">8005</span>, mount <span class="mono">/live</span>, using the <span class="mono">LIVE_PASSWORD</span> from <span class="mono">.env</span>. The control port is never published.
+              </div>
             </div>
-            <div id="onair-queue" class="mini-list"></div>
+
+            <div class="panel advanced-only hidden">
+              <div class="panel-head">
+                <div>
+                  <h2>Signal health</h2>
+                  <p class="muted small">Live view of the airchain and public relay.</p>
+                </div>
+              </div>
+              <div class="health-list">
+                <div><span>Public stream</span><strong id="onair-stream">Checking…</strong></div>
+                <div><span>Delayed listeners</span><strong id="onair-listeners">0</strong></div>
+                <div><span>Live input</span><strong id="onair-live">Checking…</strong></div>
+                <div><span>Scheduler</span><strong id="onair-scheduler">—</strong></div>
+                <div><span>Stream delay</span><strong id="onair-delay">—</strong></div>
+              </div>
+            </div>
           </div>
-          <div class="panel">
-            <div class="panel-head">
-              <div>
-                <h2>Recently played</h2>
-                <p class="muted small">Playback reports received from Liquidsoap.</p>
+
+          <div class="grid-2 onair-lists">
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Coming up</h2>
+                  <p class="muted small">The next songs your station will play.</p>
+                </div>
+                <button class="btn-quiet btn-small advanced-only hidden" type="button" data-open-tab="queue">Full queue</button>
               </div>
-              <button class="btn-quiet btn-small" type="button" data-open-tab="queue">Play history</button>
+              <div id="onair-queue" class="mini-list"></div>
             </div>
-            <div id="onair-plays" class="mini-list"></div>
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Recently played</h2>
+                  <p class="muted small">Songs that played recently.</p>
+                </div>
+                <button class="btn-quiet btn-small advanced-only hidden" type="button" data-open-tab="queue">Play history</button>
+              </div>
+              <div id="onair-plays" class="mini-list"></div>
+            </div>
           </div>
         </div>
       </section>
@@ -194,68 +211,32 @@
         <div class="panel">
           <div class="panel-head">
             <div>
-              <h2>Add audio</h2>
-              <p class="muted small">Upload an audio file from your collection. Files are stored privately and played only through the station airchain.</p>
+              <h2>Add songs</h2>
+              <p class="muted small">Drop your music here. Your station starts playing it automatically.</p>
             </div>
           </div>
-          <form id="upload-form" class="stack">
-            <div class="form-grid">
-              <label class="span-3">Audio file
-                <input id="upload-file" name="file" type="file" accept=".mp3,.flac,.m4a,.aac,.ogg,.oga,.opus,.wav,audio/*" required>
-              </label>
-              <label>Title (optional)
-                <input id="upload-title" name="title" type="text" maxlength="250" placeholder="Read from the file if blank">
-              </label>
-              <label>Artist (optional)
-                <input id="upload-artist" name="artist" type="text" maxlength="250" placeholder="Read from the file if blank">
-              </label>
-              <label>Genre (optional)
-                <input id="upload-genre" name="genre" type="text" maxlength="100" placeholder="Read from the file if blank">
-              </label>
-            </div>
-            <details class="advanced-box">
-              <summary>Optional track settings</summary>
-              <div class="form-grid">
-                <label>Album
-                  <input id="upload-album" name="album" type="text" maxlength="250" placeholder="Optional">
-                </label>
-                <label>Energy (1–100)
-                  <input id="upload-energy" name="energy" type="number" min="1" max="100" step="1" placeholder="Optional">
-                </label>
-                <label>Play frequency weight
-                  <input id="upload-weight" name="rotation_weight" type="number" min="0.01" max="100" step="0.01" value="1">
-                </label>
-                <label>Track type
-                  <select id="upload-tier" name="tier">
-                    <option>Power</option>
-                    <option>Heavy</option>
-                    <option selected>Medium</option>
-                    <option>Light</option>
-                    <option>Specialty</option>
-                    <option>Recurrent</option>
-                  </select>
-                </label>
-              </div>
-            </details>
-            <div class="row">
-              <button class="btn-primary" type="submit">Upload and add to library</button>
-              <span class="muted small" id="upload-hint">MP3, FLAC, M4A/AAC, OGG/Opus, or WAV. Songs start playing automatically once you have a schedule block on.</span>
-            </div>
-          </form>
+          <div class="drop-zone" id="drop-zone" tabindex="0" role="button" aria-label="Add songs">
+            <div class="drop-title">Drop songs here</div>
+            <div class="muted small">or</div>
+            <button class="btn-primary" type="button" id="choose-songs-button">Choose songs</button>
+            <input id="upload-files" type="file" multiple class="hidden" accept=".mp3,.flac,.m4a,.aac,.ogg,.oga,.opus,.wav,audio/*">
+            <div class="muted small" id="upload-hint">MP3, FLAC, M4A, OGG, Opus, or WAV</div>
+            <div class="drop-progress" id="upload-progress" role="status" aria-live="polite"></div>
+          </div>
         </div>
 
         <div class="panel">
           <div class="panel-head">
             <div>
-              <h2>Library</h2>
-              <p class="muted small">Inactive tracks stay in the database but are excluded from new queue generation.</p>
+              <h2>Your songs</h2>
+              <p class="muted small">Turn a song off to skip it until you turn it back on.</p>
             </div>
             <button id="tracks-refresh" class="btn-quiet btn-small" type="button">Refresh</button>
           </div>
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>Title</th><th>Artist</th><th>Genre</th><th>Length</th><th>Weight</th><th>Status</th><th>Plays</th><th>Actions</th></tr>
+                <tr><th>Song</th><th>Artist</th><th>Length</th><th>Playing</th><th>Actions</th></tr>
               </thead>
               <tbody id="tracks-body"></tbody>
             </table>
@@ -503,8 +484,8 @@
         <div class="panel">
           <div class="panel-head">
             <div>
-              <h2>Station Voice / AI DJ</h2>
-              <p class="muted small">Generate short voice breaks with local or cloud TTS. Template mode needs no LLM. AI scripting uses an OpenAI-compatible chat endpoint and falls back to templates if it fails. API keys are encrypted and never returned.</p>
+              <h2>Add a DJ voice</h2>
+              <p class="muted small">Your DJ can say station IDs and short voice breaks. It works with simple templates — no AI writing service is required. You only need the address of a voice service. API keys are encrypted and never shown again.</p>
             </div>
             <span class="badge" id="ai-status-badge">Disabled</span>
           </div>
@@ -514,19 +495,7 @@
               <label>DJ name
                 <input id="ai-persona" type="text" maxlength="80" required>
               </label>
-              <label>How should the DJ write?
-                <select id="ai-script-mode">
-                  <option value="template">Simple templates (no AI needed)</option>
-                  <option value="openai">AI-written scripts (OpenAI-compatible)</option>
-                </select>
-              </label>
-              <label class="ai-llm-field">AI writing service URL
-                <input id="ai-llm-url" type="url" placeholder="http://ollama:11434/v1/chat/completions">
-              </label>
-              <label class="ai-llm-field">AI writing model
-                <input id="ai-llm-model" type="text" maxlength="120" placeholder="llama3.1">
-              </label>
-              <label>Voice service URL
+              <label class="span-2">Voice service URL
                 <input id="ai-tts-url" type="url" placeholder="http://kokoro:8880/v1/audio/speech">
               </label>
               <label>Voice
@@ -536,6 +505,18 @@
             <details class="advanced-box">
               <summary>Advanced voice setup</summary>
               <div class="form-grid">
+                <label>How should the DJ write?
+                  <select id="ai-script-mode">
+                    <option value="template">Simple templates (no AI needed)</option>
+                    <option value="openai">AI-written scripts (OpenAI-compatible)</option>
+                  </select>
+                </label>
+                <label class="ai-llm-field">AI writing service URL
+                  <input id="ai-llm-url" type="url" placeholder="http://ollama:11434/v1/chat/completions">
+                </label>
+                <label class="ai-llm-field">AI writing model
+                  <input id="ai-llm-model" type="text" maxlength="120" placeholder="llama3.1">
+                </label>
                 <label class="ai-llm-field">AI writing API key
                   <input id="ai-llm-key" type="password" autocomplete="off" placeholder="Leave blank to keep saved key">
                 </label>
@@ -572,8 +553,8 @@
         <div class="panel">
           <div class="panel-head">
             <div>
-              <h2>Render a voice break</h2>
-              <p class="muted small">Add a <strong>Voice</strong> slot to a clock to use ready segments. If a voice segment is unavailable, the scheduler falls back to music and marks the queue row.</p>
+              <h2>Test your DJ voice</h2>
+              <p class="muted small">Pick what the DJ should say and make a test voice break. Until you add a Voice slot to a clock, automatic music keeps playing normally.</p>
             </div>
             <button class="btn-quiet btn-small" type="button" id="ai-rebuild-queue">Rebuild queue</button>
           </div>
@@ -591,7 +572,7 @@
               </label>
             </div>
             <div class="row">
-              <button class="btn-primary" type="submit" id="ai-render-button">Render voice segment</button>
+              <button class="btn-primary" type="submit" id="ai-render-button">Make a test voice break</button>
               <span class="muted small" id="ai-render-status"></span>
             </div>
           </form>
@@ -619,29 +600,34 @@
       <section id="tab-station" class="tab-panel hidden">
         <div class="panel">
           <h2>Station settings</h2>
-          <p class="muted small">These words appear on your public player page. The stream label is set in <span class="mono">.env</span> and updates after a restart.</p>
+          <p class="muted small">These words appear on your public player page.</p>
           <form id="station-form" class="stack">
             <div class="form-grid">
-              <label>Station name
+              <label class="span-3">Station name
                 <input id="station-name-input" type="text" required maxlength="100">
               </label>
-              <label>Genre
-                <input id="station-genre-input" type="text" maxlength="100">
-              </label>
-              <label class="span-2">Public website address (optional)
-                <input id="station-url-input" type="url" maxlength="500">
-              </label>
-              <label class="span-3">Description
+              <label class="span-3">Short description
                 <textarea id="station-description-input" rows="3" maxlength="400"></textarea>
               </label>
             </div>
+            <details class="advanced-box">
+              <summary>More settings</summary>
+              <div class="form-grid">
+                <label>Genre
+                  <input id="station-genre-input" type="text" maxlength="100">
+                </label>
+                <label>Public website address (optional)
+                  <input id="station-url-input" type="url" maxlength="500">
+                </label>
+              </div>
+              <p class="muted small top-gap">Timezone: <span class="mono" id="station-timezone">UTC</span></p>
+            </details>
             <div class="row">
-              <button class="btn-primary" type="submit">Save station identity</button>
-              <span class="muted small">Timezone: <span class="mono" id="station-timezone">UTC</span></span>
+              <button class="btn-primary" type="submit">Save station</button>
             </div>
           </form>
         </div>
-        <div class="panel">
+        <div class="panel advanced-only hidden">
           <h2>Airchain notes</h2>
           <div class="notice">
             The public stream is intentionally delayed and served only by the backend. Icecast, Liquidsoap, and the Liquidsoap control port are not published directly. Live input uses the configured Harbor port; use a VPN or TLS TCP proxy for remote OBS connections.
@@ -699,42 +685,47 @@
 
   <dialog id="track-dialog" aria-labelledby="track-dialog-title">
     <form id="track-edit-form" class="stack">
-      <h2 id="track-dialog-title">Edit track</h2>
+      <h2 id="track-dialog-title">Edit song</h2>
       <input id="edit-track-id" type="hidden">
       <div class="grid-2">
-        <label>Title
+        <label>Song title
           <input id="edit-title" type="text" required maxlength="250">
         </label>
         <label>Artist
           <input id="edit-artist" type="text" required maxlength="250">
         </label>
-        <label>Album
-          <input id="edit-album" type="text" maxlength="250">
-        </label>
-        <label>Genre
-          <input id="edit-genre" type="text" maxlength="100">
-        </label>
-        <label>Energy (1–100)
-          <input id="edit-energy" type="number" min="1" max="100" step="1">
-        </label>
-        <label>Rotation weight
-          <input id="edit-weight" type="number" min="0.01" max="100" step="0.01" required>
-        </label>
-        <label>Tier
-          <select id="edit-tier">
-            <option>Power</option>
-            <option>Heavy</option>
-            <option>Medium</option>
-            <option>Light</option>
-            <option>Specialty</option>
-            <option>Recurrent</option>
-          </select>
-        </label>
-        <label class="checkbox-line"><input id="edit-active" type="checkbox"> Active in rotation</label>
       </div>
+      <label class="checkbox-line"><input id="edit-active" type="checkbox"> Play this song</label>
+      <details class="advanced-box">
+        <summary>More options</summary>
+        <div class="grid-2">
+          <label>Album
+            <input id="edit-album" type="text" maxlength="250">
+          </label>
+          <label>Genre
+            <input id="edit-genre" type="text" maxlength="100">
+          </label>
+          <label>Energy (1–100)
+            <input id="edit-energy" type="number" min="1" max="100" step="1">
+          </label>
+          <label>Play frequency weight
+            <input id="edit-weight" type="number" min="0.01" max="100" step="0.01" required>
+          </label>
+          <label>Track type
+            <select id="edit-tier">
+              <option>Power</option>
+              <option>Heavy</option>
+              <option>Medium</option>
+              <option>Light</option>
+              <option>Specialty</option>
+              <option>Recurrent</option>
+            </select>
+          </label>
+        </div>
+      </details>
       <div class="dialog-actions">
         <button class="btn-quiet" type="button" id="track-dialog-cancel">Cancel</button>
-        <button class="btn-primary" type="submit">Save changes</button>
+        <button class="btn-primary" type="submit">Save</button>
       </div>
     </form>
   </dialog>
