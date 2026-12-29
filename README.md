@@ -1,6 +1,6 @@
-# Stationeer
+# Stationeer — Self-hosted internet radio automation
 
-**Run a radio station from your own server.** Add tracks, listen to the automatic rotation, then build a schedule or take over live. Listeners tune in through a branded web player with a configurable broadcast delay.
+**Run a radio station from your own server.** Add tracks, listen to the automatic rotation powered by Liquidsoap and Icecast, then build a schedule or take over live. Listeners tune in through a branded web player with a configurable broadcast delay.
 
 **[Download v0.1.0 (source ZIP)](https://github.com/bb82dabn/stationeer/releases/download/v0.1.0/stationeer-v0.1.0.zip)** · [Release notes](https://github.com/bb82dabn/stationeer/releases/tag/v0.1.0)
 
