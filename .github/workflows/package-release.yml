@@ -1,0 +1,49 @@
+name: Package Stationeer v0.1.0
+on:
+  push:
+    branches: ['release/v0.1.0']
+    paths: ['.github/workflows/package-release.yml']
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.repository == 'bb82dabn/stationeer'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 660733a8b88d769a796d70ed92c1a0a84a044ac2
+          persist-credentials: false
+      - name: Package and check tracked source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "660733a8b88d769a796d70ed92c1a0a84a044ac2"
+          git archive --format=zip --prefix=stationeer-v0.1.0/ -o "$RUNNER_TEMP/stationeer-v0.1.0.zip" HEAD
+          cd "$RUNNER_TEMP"
+          unzip -tq stationeer-v0.1.0.zip
+          unzip -q stationeer-v0.1.0.zip
+          test -s stationeer-v0.1.0/compose.yaml
+          test -s stationeer-v0.1.0/README.md
+          test -s stationeer-v0.1.0/scripts/init.mjs
+          test ! -e stationeer-v0.1.0/.env
+          sha256sum stationeer-v0.1.0.zip >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish checked archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: |
+            Run a self-hosted internet radio station with scheduled playback, live takeover and a customizable web player.
+            
+            **Install on Linux** with Docker Compose v2 and Node.js 20 or later. Extract the attached ZIP and open a terminal in the extracted project folder.
+            
+            ```sh
+            node scripts/init.mjs
+            docker compose up -d --build
+            grep '^SETUP_TOKEN=' .env
+            ```
+            
+            Keep the token private. Enter it at http://localhost:3738/admin on the Docker host, create your administrator account and upload a track you have permission to broadcast. Open http://localhost:3738 and press **Listen**.
+            
+            See [the installation guide](https://github.com/bb82dabn/stationeer/blob/v0.1.0/docs/install.md) for deployment and upgrades. This is a source package that builds locally.
+        run: |
+          printf '%s\n' "$NOTES" > "$RUNNER_TEMP/notes.md"
+          gh release create v0.1.0 "$RUNNER_TEMP/stationeer-v0.1.0.zip" --repo bb82dabn/stationeer --target 660733a8b88d769a796d70ed92c1a0a84a044ac2 --title "Stationeer v0.1.0" --notes-file "$RUNNER_TEMP/notes.md" --latest
