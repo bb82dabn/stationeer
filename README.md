@@ -2,6 +2,10 @@
 
 **Run a radio station from your own server.** Add tracks, listen to the automatic rotation, then build a schedule or take over live. Listeners tune in through a branded web player with a configurable broadcast delay.
 
+**[Download v0.1.0 (source ZIP)](https://github.com/bb82dabn/stationeer/releases/download/v0.1.0/stationeer-v0.1.0.zip)** · [Release notes](https://github.com/bb82dabn/stationeer/releases/tag/v0.1.0)
+
+Extract the ZIP and skip the Git clone and directory change in the quick start.
+
 [Quick start](#quick-start) · [Screenshots](#screenshots) · [Backup](#backup) · [Deployment](#deployment) · [Full installation guide](docs/install.md)
 
 You supply the server, the audio and the rights to broadcast it. For synchronized TV and radio channels, see [StreamTumi](https://github.com/bb82dabn/streamtumi).
