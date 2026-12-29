@@ -1,10 +1,10 @@
 # Stationeer
 
-**Your station. Your server. Your signal.**
+**Run a radio station from your own server.** Add tracks, listen to the automatic rotation, then build a schedule or take over live. Listeners tune in through a branded web player with a configurable broadcast delay.
 
-Stationeer is a self-hosted internet radio engine. It takes an audio library through scheduling, playout, live takeover, and a delayed public stream, with a small station console for running it.
+[Quick start](#quick-start) · [Screenshots](#screenshots) · [Backup](#backup) · [Deployment](#deployment) · [Full installation guide](docs/install.md)
 
-It is not a hosted service, a music-licensing service, or a social network. You supply the server, the audio, the station identity, and the rights to broadcast that audio.
+You supply the server, the audio and the rights to broadcast it. For synchronized TV and radio channels, see [StreamTumi](https://github.com/bb82dabn/streamtumi).
 
 ## Screenshots
 
@@ -37,7 +37,7 @@ Screenshots show the **Night Signal Radio** demo station running on Stationeer.
 - **Station themes:** Midnight Amber, Electric Cyan, Sunset Coral, Forest Signal, Royal Purple, Daylight, and a Custom look with your own colors, font, and corners — previewed live in **Settings**.
 - **Admin themes:** Console Dark, Paper Light, Ocean, Sunset, and High Contrast, selected independently in the header.
 
-## What works in this vertical slice
+## Station controls
 
 - First-run setup with a generated one-time token and no default password
 - Beginner-friendly admin with only **Home**, **Music**, and **Settings** up front, a guided four-step checklist, drag-and-drop multi-song uploads, plain-language labels, a **Fix my station** recovery button, and all other tabs/fields behind **Show advanced**
@@ -67,9 +67,11 @@ Shared multi-block schedule templates, bundled GPU TTS models, news/weather feed
 
 ## Quick start
 
-From the project directory:
+With Git installed, start on the machine running Docker. If you already have the project, skip the first two lines.
 
 ```bash
+git clone https://github.com/bb82dabn/stationeer.git
+cd stationeer
 node scripts/init.mjs
 docker compose up -d --build
 
